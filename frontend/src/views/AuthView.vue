@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted } from 'vue'
+import { ref, watch, nextTick, onMounted, computed } from 'vue'
 import { api, jsonBody } from '../app/api'
 import { useSession } from '../app/session'
 import type { User } from '../app/types'
@@ -8,13 +8,15 @@ import AppIcon from '../components/AppIcon.vue'
 const session = useSession()
 const mode = ref<'login' | 'register'>('login')
 const username = ref(''), name = ref(''), password = ref(''), confirmation = ref('')
+const deviceId = ref(''), pairingCode = ref(''), tankName = ref('')
 const error = ref(''), busy = ref(false)
 watch(mode, () => { password.value = confirmation.value = error.value = '' })
-// Production tắt đăng ký công khai; chỉ hiện lối tạo tài khoản khi máy chủ cho phép.
-const registrationOpen = ref(false)
+// open: ai cũng đăng ký; device: phải nhập mã trên nhãn thiết bị; closed: ẩn lối đăng ký.
+const registrationMode = ref<'open' | 'device' | 'closed'>('closed')
+const needsDevice = computed(() => registrationMode.value === 'device')
 onMounted(async () => {
-  try { registrationOpen.value = (await api<{ registration_open: boolean }>('/auth/config')).registration_open }
-  catch { registrationOpen.value = false }
+  try { registrationMode.value = (await api<{ registration_mode: 'open' | 'device' | 'closed' }>('/auth/config')).registration_mode }
+  catch { registrationMode.value = 'closed' }
 })
 async function switchMode(nextMode: 'login' | 'register') {
   mode.value = nextMode
@@ -28,9 +30,10 @@ async function submit() {
   if (password.value.length < 8) { error.value = 'Mật khẩu cần ít nhất 8 ký tự.'; return }
   if (mode.value === 'register' && !name.value.trim()) { error.value = 'Nhập tên hiển thị của bạn.'; return }
   if (mode.value === 'register' && password.value !== confirmation.value) { error.value = 'Hai lần nhập mật khẩu chưa khớp.'; return }
+  if (mode.value === 'register' && needsDevice.value && (!deviceId.value.trim() || !pairingCode.value.trim())) { error.value = 'Nhập mã thiết bị và mã ghép nối in trên nhãn thiết bị.'; return }
   busy.value = true
   try {
-    const user = await api<User>(`/auth/${mode.value}`, { method: 'POST', body: jsonBody({ username: normalized, password: password.value, ...(mode.value === 'register' ? { display_name: name.value.trim() } : {}) }) })
+    const user = await api<User>(`/auth/${mode.value}`, { method: 'POST', body: jsonBody({ username: normalized, password: password.value, ...(mode.value === 'register' ? { display_name: name.value.trim(), ...(deviceId.value.trim() ? { device_id: deviceId.value.trim(), pairing_code: pairingCode.value.trim(), tank_name: tankName.value.trim() || undefined } : {}) } : {}) }) })
     password.value = confirmation.value = ''
     await session.authenticated(user)
   } catch (cause) { error.value = (cause as Error).message }
@@ -53,10 +56,16 @@ async function submit() {
         <label class="shell-field">Tên đăng nhập<input id="auth-username" v-model="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" :disabled="busy" required placeholder="Ví dụ: hoa.ngo" /></label>
         <PasswordField v-model="password" label="Mật khẩu" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :disabled="busy" />
         <PasswordField v-if="mode === 'register'" v-model="confirmation" label="Nhập lại mật khẩu" autocomplete="new-password" :disabled="busy" />
+        <template v-if="mode === 'register' && needsDevice">
+          <p class="shell-muted">Nhập mã in trên nhãn thiết bị AquaSense của bạn.</p>
+          <label class="shell-field">Mã thiết bị<input id="auth-device-id" v-model="deviceId" autocapitalize="none" spellcheck="false" maxlength="64" :disabled="busy" required placeholder="Ví dụ: tank-ds18b20-001" /></label>
+          <label class="shell-field">Mã ghép nối<input id="auth-pairing-code" v-model="pairingCode" autocapitalize="characters" spellcheck="false" maxlength="12" :disabled="busy" required placeholder="XXXX-XXXX" /></label>
+          <label class="shell-field">Tên bể (không bắt buộc)<input id="auth-tank-name" v-model="tankName" maxlength="64" :disabled="busy" placeholder="Bể của tôi" /></label>
+        </template>
         <p v-if="error" class="shell-error" role="alert">{{ error }}</p><p v-else-if="session.state.expired" class="shell-muted" role="status">Phiên đã hết hạn. Đăng nhập lại để tiếp tục.</p>
         <button type="submit" class="shell-button is-primary shell-full" :disabled="busy">{{ busy ? 'Đang xử lý…' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản' }}<AppIcon v-if="!busy" name="arrow" :size="19" /></button>
       </form>
-      <p v-if="registrationOpen || mode === 'register'" class="shell-auth-switch">
+      <p v-if="registrationMode !== 'closed' || mode === 'register'" class="shell-auth-switch">
         <span>{{ mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?' }}</span>
         <button type="button" :disabled="busy" @click="switchMode(mode === 'login' ? 'register' : 'login')">{{ mode === 'login' ? 'Tạo tài khoản' : 'Đăng nhập' }}</button>
       </p>

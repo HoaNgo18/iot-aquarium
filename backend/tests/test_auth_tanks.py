@@ -84,13 +84,38 @@ class AccountAndTankApiTests(unittest.TestCase):
         client = client or self.client
         return client.post("/api/v1/tanks", json={"name": name, "device_id": device, "pairing_code": code or pairing_code(device), "volume_l": 60})
 
-    def test_registration_can_be_disabled(self):
-        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_open": True})
+    def set_mode(self, mode):
         settings = auth_api.get_settings()
-        settings.allow_registration = False
-        self.addCleanup(setattr, settings, "allow_registration", True)
-        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_open": False})
+        previous = settings.registration_mode
+        settings.registration_mode = mode
+        self.addCleanup(setattr, settings, "registration_mode", previous)
+
+    def test_registration_closed(self):
+        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_mode": "open"})
+        self.set_mode("closed")
+        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_mode": "closed"})
         self.assertEqual(self.register().status_code, 403)
+
+    def test_registration_with_device_creates_account_and_tank(self):
+        self.set_mode("device")
+        body = {"username": "hoa", "display_name": "Hòa", "password": "matkhau-123"}
+        self.assertEqual(self.client.post("/api/v1/auth/register", json=body).status_code, 422)
+        wrong = self.client.post("/api/v1/auth/register", json={**body, "device_id": "tank-a", "pairing_code": "AAAA-AAAA"})
+        self.assertEqual(wrong.status_code, 400)
+        ok = self.client.post("/api/v1/auth/register", json={**body, "device_id": "tank-a", "pairing_code": pairing_code("tank-a"), "tank_name": "Bể phòng khách"})
+        self.assertEqual(ok.status_code, 201)
+        tanks = self.client.get("/api/v1/tanks").json()
+        self.assertEqual([(t["device_id"], t["name"]) for t in tanks], [("tank-a", "Bể phòng khách")])
+        other = self.other_client().post("/api/v1/auth/register", json={**body, "username": "lan", "device_id": "tank-a", "pairing_code": pairing_code("tank-a")})
+        self.assertEqual(other.status_code, 409)
+
+    def test_registration_device_code_rate_limited(self):
+        self.set_mode("device")
+        body = {"username": "hoa", "display_name": "Hòa", "password": "matkhau-123", "device_id": "tank-z", "pairing_code": "AAAA-AAAA"}
+        codes = [self.client.post("/api/v1/auth/register", json=body).status_code for _ in range(6)]
+        self.assertEqual(codes[:5], [400] * 5)
+        self.assertEqual(codes[5], 429)
+        auth_api._FAILURES.pop("pair:tank-z", None)
 
     def test_register_login_logout_and_me(self):
         created = self.register()

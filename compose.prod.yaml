@@ -66,7 +66,7 @@ services:
       MQTT_PASSWORD: "${MQTT_BACKEND_PASSWORD:?Set MQTT_BACKEND_PASSWORD in .env.prod}"
       SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in .env.prod}"
       COOKIE_SECURE: "true"
-      ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-false}"
+      REGISTRATION_MODE: "${REGISTRATION_MODE:-device}"
     networks: [core]
 
   frontend:

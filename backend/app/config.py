@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,8 +20,9 @@ class Settings(BaseSettings):
     secret_key: str = "dev-only-change-me"
     session_days: int = 14
     cookie_secure: bool = False
-    # Tắt đăng ký công khai trên production; tạo tài khoản bằng: python -m app.cli create-user
-    allow_registration: bool = True
+    # Đăng ký tài khoản: "open" (ai cũng đăng ký được), "device" (phải nhập mã thiết bị + mã ghép nối
+    # trên nhãn ESP32; tạo tài khoản và bể cùng lúc) hoặc "closed" (quản trị tạo bằng app.cli create-user).
+    registration_mode: Literal["open", "device", "closed"] = "open"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

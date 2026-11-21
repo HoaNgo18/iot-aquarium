@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user
 from app.config import get_settings
 from app.database import get_db
-from app.models import User
-from app.security import SESSION_COOKIE, hash_password, issue_session, verify_password
+from app.models import Tank, User
+from app.repositories.devices import get_or_create_device
+from app.security import SESSION_COOKIE, check_pairing_code, hash_password, issue_session, verify_password
 
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -34,6 +35,10 @@ class Registration(BaseModel):
     username: str = Field(pattern=USERNAME_PATTERN)
     display_name: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=8, max_length=128)
+    # Chế độ "device": người mua thiết bị nhập mã trên nhãn; tài khoản và bể được tạo cùng lúc.
+    device_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+    pairing_code: str | None = Field(default=None, min_length=8, max_length=12)
+    tank_name: str | None = Field(default=None, max_length=64)
 
     @field_validator("username", mode="before")
     @classmethod
@@ -82,18 +87,35 @@ def _too_many(key: str) -> bool:
 
 
 @router.get("/config")
-def auth_config() -> dict[str, bool]:
-    return {"registration_open": get_settings().allow_registration}
+def auth_config() -> dict[str, str]:
+    return {"registration_mode": get_settings().registration_mode}
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
 def register(body: Registration, response: Response, db: Session = Depends(get_db)) -> User:
-    if not get_settings().allow_registration:
+    mode = get_settings().registration_mode
+    if mode == "closed":
         raise HTTPException(status_code=403, detail="Đăng ký tài khoản mới đang tắt. Liên hệ quản trị để được cấp tài khoản.")
+    with_device = bool(body.device_id or body.pairing_code)
+    if mode == "device" and not (body.device_id and body.pairing_code):
+        raise HTTPException(status_code=422, detail="Nhập mã thiết bị và mã ghép nối in trên nhãn thiết bị.")
+    if with_device:
+        key = f"pair:{body.device_id}"
+        if _too_many(key):
+            raise HTTPException(status_code=429, detail="Nhập sai mã quá nhiều lần. Thử lại sau 5 phút.")
+        if not (body.device_id and body.pairing_code and check_pairing_code(body.device_id, body.pairing_code)):
+            _FAILURES[key].append(time.monotonic())
+            raise HTTPException(status_code=400, detail="Mã thiết bị hoặc mã ghép nối không đúng")
+        if db.scalar(select(Tank.id).where(Tank.device_id == body.device_id)) is not None:
+            raise HTTPException(status_code=409, detail="Thiết bị đã được ghép nối. Nếu đây là thiết bị của bạn, hãy đăng nhập.")
     if db.scalar(select(User.id).where(func.lower(User.username) == body.username)) is not None:
         raise HTTPException(status_code=409, detail="Tên đăng nhập đã được dùng")
     user = User(username=body.username, display_name=body.display_name, password_hash=hash_password(body.password))
     db.add(user)
+    if with_device:
+        db.flush()
+        get_or_create_device(db, body.device_id)
+        db.add(Tank(owner_id=user.id, device_id=body.device_id, name=(body.tank_name or "").strip() or "Bể của tôi"))
     db.commit()
     db.refresh(user)
     _set_session(response, user)
