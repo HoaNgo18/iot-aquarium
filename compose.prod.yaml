@@ -1,5 +1,12 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mqtt:
+    logging: *default-logging
     ports: !reset []
     environment:
       MQTT_BACKEND_PASSWORD: "${MQTT_BACKEND_PASSWORD:?Set MQTT_BACKEND_PASSWORD in .env.prod}"
@@ -39,6 +46,7 @@ services:
     networks: [core, edge]
 
   db:
+    logging: *default-logging
     ports: !reset []
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-aquasense}"
@@ -47,6 +55,7 @@ services:
     networks: [core]
 
   backend:
+    logging: *default-logging
     ports: !reset []
     environment:
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-aquasense}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-aquasense}"
@@ -57,9 +66,11 @@ services:
       MQTT_PASSWORD: "${MQTT_BACKEND_PASSWORD:?Set MQTT_BACKEND_PASSWORD in .env.prod}"
       SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in .env.prod}"
       COOKIE_SECURE: "true"
+      ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-false}"
     networks: [core]
 
   frontend:
+    logging: *default-logging
     ports: !reset []
     networks: [core, edge]
 

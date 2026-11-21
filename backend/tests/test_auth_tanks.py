@@ -84,6 +84,14 @@ class AccountAndTankApiTests(unittest.TestCase):
         client = client or self.client
         return client.post("/api/v1/tanks", json={"name": name, "device_id": device, "pairing_code": code or pairing_code(device), "volume_l": 60})
 
+    def test_registration_can_be_disabled(self):
+        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_open": True})
+        settings = auth_api.get_settings()
+        settings.allow_registration = False
+        self.addCleanup(setattr, settings, "allow_registration", True)
+        self.assertEqual(self.client.get("/api/v1/auth/config").json(), {"registration_open": False})
+        self.assertEqual(self.register().status_code, 403)
+
     def test_register_login_logout_and_me(self):
         created = self.register()
         self.assertEqual(created.status_code, 201)

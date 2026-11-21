@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-cert-volumes: &cert-volumes
   - type: volume
     source: caddy_data
@@ -28,6 +34,7 @@ services:
         read_only: true
 
   caddy:
+    logging: *default-logging
     image: caddy:2.11.4-alpine
     restart: unless-stopped
     environment:

@@ -81,8 +81,15 @@ def _too_many(key: str) -> bool:
     return len(attempts) >= MAX_FAILURES
 
 
+@router.get("/config")
+def auth_config() -> dict[str, bool]:
+    return {"registration_open": get_settings().allow_registration}
+
+
 @router.post("/register", response_model=UserResponse, status_code=201)
 def register(body: Registration, response: Response, db: Session = Depends(get_db)) -> User:
+    if not get_settings().allow_registration:
+        raise HTTPException(status_code=403, detail="Đăng ký tài khoản mới đang tắt. Liên hệ quản trị để được cấp tài khoản.")
     if db.scalar(select(User.id).where(func.lower(User.username) == body.username)) is not None:
         raise HTTPException(status_code=409, detail="Tên đăng nhập đã được dùng")
     user = User(username=body.username, display_name=body.display_name, password_hash=hash_password(body.password))

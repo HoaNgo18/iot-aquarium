@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, onMounted } from 'vue'
 import { api, jsonBody } from '../app/api'
 import { useSession } from '../app/session'
 import type { User } from '../app/types'
@@ -10,6 +10,12 @@ const mode = ref<'login' | 'register'>('login')
 const username = ref(''), name = ref(''), password = ref(''), confirmation = ref('')
 const error = ref(''), busy = ref(false)
 watch(mode, () => { password.value = confirmation.value = error.value = '' })
+// Production tắt đăng ký công khai; chỉ hiện lối tạo tài khoản khi máy chủ cho phép.
+const registrationOpen = ref(false)
+onMounted(async () => {
+  try { registrationOpen.value = (await api<{ registration_open: boolean }>('/auth/config')).registration_open }
+  catch { registrationOpen.value = false }
+})
 async function switchMode(nextMode: 'login' | 'register') {
   mode.value = nextMode
   await nextTick()
@@ -50,7 +56,7 @@ async function submit() {
         <p v-if="error" class="shell-error" role="alert">{{ error }}</p><p v-else-if="session.state.expired" class="shell-muted" role="status">Phiên đã hết hạn. Đăng nhập lại để tiếp tục.</p>
         <button type="submit" class="shell-button is-primary shell-full" :disabled="busy">{{ busy ? 'Đang xử lý…' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản' }}<AppIcon v-if="!busy" name="arrow" :size="19" /></button>
       </form>
-      <p class="shell-auth-switch">
+      <p v-if="registrationOpen || mode === 'register'" class="shell-auth-switch">
         <span>{{ mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?' }}</span>
         <button type="button" :disabled="busy" @click="switchMode(mode === 'login' ? 'register' : 'login')">{{ mode === 'login' ? 'Tạo tài khoản' : 'Đăng nhập' }}</button>
       </p>
