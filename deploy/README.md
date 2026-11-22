@@ -130,6 +130,40 @@ openssl s_client -connect mqtt.dreamer02.id.vn:443 \
 | Phụ thuộc | Nhà cung cấp VPS | Điện, mạng nhà, máy chủ vật lý |
 | CGNAT | Không liên quan | Vẫn hoạt động |
 
+## Chuẩn bị thiết bị mới (xuất xưởng)
+
+Mỗi board phải có `DEVICE_ID` riêng và tài khoản MQTT riêng. Không nạp firmware
+chứa SSID/mật khẩu Wi-Fi của nơi sản xuất. Quy trình cho một thiết bị mới:
+
+1. Chọn ID không trùng, ví dụ `tank-a1b2-001`, rồi tạo tài khoản MQTT:
+
+   ```bash
+   ./deploy/mqtt-user.sh tank-a1b2-001
+   ```
+
+   Ghi lại mật khẩu được sinh và điền đúng user/password này vào
+   `firmware/include/config.local.h`.
+
+2. Tạo mã ghép nối từ backend production:
+
+   ```bash
+   docker compose --env-file .env.prod exec -T backend \
+     python -m app.cli pairing-code tank-a1b2-001
+   ```
+
+3. Trong `config.local.h`, đặt `DEVICE_ID=tank-a1b2-001`, MQTT WSS/TLS đúng môi
+   trường production và `PORTAL_PASSWORD` dài 8–63 ký tự. Để `WIFI_SSID` và
+   `WIFI_PASSWORD` rỗng, sau đó build và nạp environment thật (`esp32-sensors`),
+   không nạp environment `*-tls`/`*-wss` compile-only.
+4. In nhãn gồm: mã thiết bị, mã ghép nối, tên mạng cài đặt dạng
+   `AquaSense-XXXX` và mật khẩu Wi-Fi cài đặt. Không in mật khẩu MQTT.
+5. Kiểm tra xuất xưởng: cấp nguồn, thấy portal, thử nhập Wi-Fi test, xác nhận
+   MQTT online; sau đó giữ BOOT 5 giây để xóa Wi-Fi test trước khi đóng gói.
+
+Người dùng cắm điện, kết nối điện thoại vào `AquaSense-XXXX`, nhập Wi-Fi nhà
+2,4 GHz, rồi đăng ký/ghép bể trên web bằng mã thiết bị và mã ghép nối trên nhãn.
+Mật khẩu Wi-Fi chỉ nằm trong NVS của ESP32.
+
 ## Cập nhật tự động (CI/CD)
 
 Luồng production dùng GitHub Actions để kiểm tra trên máy GitHub, sau đó chỉ giao

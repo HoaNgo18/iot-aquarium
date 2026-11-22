@@ -128,6 +128,24 @@ void checkCore() {
     assert(!retry.ready(498));
     assert(retry.ready(499));
     assert(elapsed(499, nearWrap, 1000));
+
+    assert(shouldStartPortal(false, 0, 0, false));
+    assert(!shouldStartPortal(true, WIFI_PROVISION_AFTER_MS - 1, 0, true));
+    assert(shouldStartPortal(true, WIFI_PROVISION_AFTER_MS, 0, true));
+    assert(shouldStartPortal(true, 0, 0, false, true));
+    assert(!shouldRetryStoredWifi(false, false, PORTAL_RETRY_STORED_WIFI_MS, 0));
+    assert(!shouldRetryStoredWifi(true, true, PORTAL_RETRY_STORED_WIFI_MS, 0));
+    assert(shouldRetryStoredWifi(true, false, PORTAL_RETRY_STORED_WIFI_MS, 0));
+
+    HoldButton button;
+    assert(!button.update(100, true));
+    assert(!button.update(5099, true));
+    assert(button.update(5100, true));
+    assert(!button.update(6000, true)); // one event for one continuous hold
+    assert(!button.update(6001, false));
+    assert(!button.update(UINT32_MAX - 2000, true));
+    assert(!button.update(2998, true));
+    assert(button.update(2999, true)); // millis rollover
 }
 
 void emitPayloads() {

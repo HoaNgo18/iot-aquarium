@@ -7,6 +7,8 @@
 namespace config {
 constexpr char WIFI_SSID[] = "build-test-only";
 constexpr char WIFI_PASSWORD[] = "build-test-only";
+#define AQUARIUM_CONFIG_HAS_PORTAL_PASSWORD 1
+constexpr char PORTAL_PASSWORD[] = "build-test-only";
 constexpr char MQTT_HOST[] = "aquasense.example.com";
 constexpr unsigned short MQTT_PORT = 8883;
 constexpr char MQTT_USERNAME[] = "build-test-device";

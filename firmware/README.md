@@ -33,12 +33,78 @@ if (-not (Test-Path firmware/include/config.local.h)) {
 }
 ```
 
-Điền `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` và `MQTT_PORT`.
+Điền `MQTT_HOST`, `MQTT_PORT`, thông tin MQTT và `DEVICE_ID`. Wi-Fi của người
+dùng được nhập qua captive portal và lưu trong NVS; `WIFI_SSID`/`WIFI_PASSWORD`
+chỉ là fallback tùy chọn cho môi trường phát triển. Để trống hai giá trị này cho
+thiết bị xuất xưởng.
 `MQTT_HOST` là IP LAN của máy chạy Mosquitto; không dùng `localhost` hoặc tên service `mqtt`.
 Cổng phải khớp `MQTT_HOST_PORT` trong Compose. ESP32 và máy tính cần kết nối được qua LAN.
 Wi-Fi dùng mạng 2.4 GHz. Không commit `config.local.h`; file đã được Git bỏ qua.
-Không có cấu hình local vẫn build được nhưng firmware sẽ dừng ở thông báo `[CONFIG]`.
-Phần thu thập cảm biến/PIR và phím chẩn đoán vẫn chạy khi chưa cấu hình mạng.
+Không có cấu hình local vẫn build được; portal và phần cảm biến/PIR vẫn chạy,
+nhưng telemetry/MQTT dừng ở thông báo `[CONFIG]` cho tới khi cấu hình server hợp lệ.
+
+Đặt mật khẩu cho điểm truy cập cài đặt trong `config.local.h`:
+
+Trong namespace `config`, thêm:
+
+```cpp
+#define AQUARIUM_CONFIG_HAS_PORTAL_PASSWORD 1
+constexpr char PORTAL_PASSWORD[] = "mat-khau-8-63-ky-tu";
+```
+
+Mật khẩu phải dài 8–63 ký tự; để rỗng thì mạng cài đặt sẽ không có mật khẩu.
+Thiết bị thương mại nên dùng mật khẩu được in trên nhãn, không dùng một mật khẩu
+chung. Cấu hình local kiểu cũ chưa có trường này vẫn biên dịch với portal mở để
+tương thích, nhưng phải bổ sung trước khi xuất xưởng.
+
+## Cài đặt Wi-Fi bằng captive portal
+
+Firmware chọn Wi-Fi theo thứ tự: thông tin đã lưu trong NVS namespace
+`aquasense` → fallback `WIFI_SSID` biên dịch sẵn → captive portal. Khi cần cài
+đặt, ESP32 phát mạng `AquaSense-XXXX`, trong đó `XXXX` là bốn ký tự hex cuối của
+MAC. Kết nối điện thoại vào mạng đó; trang `http://192.168.4.1` thường tự mở.
+Chọn Wi-Fi **2,4 GHz**, nhập mật khẩu và đối chiếu `DEVICE_ID` trên trang với
+nhãn thiết bị.
+
+Portal thử kết nối trước. Chỉ khi kết nối thành công firmware mới ghi SSID/mật
+khẩu vào NVS, hiển thị thành công và khởi động lại. Mật khẩu sai không ghi đè
+Wi-Fi cũ. Nếu Wi-Fi đã lưu mất liên tục ba phút, portal tự mở. Nếu sau mười phút
+không cấu hình mà NVS vẫn có Wi-Fi cũ, firmware đóng portal và thử lại cấu hình
+cũ — hữu ích khi router chỉ tạm mất điện.
+
+Có hai cách xóa riêng cấu hình Wi-Fi và mở portal lại:
+
+- Giữ nút **BOOT (GPIO0)** liên tục 5 giây khi thiết bị đang chạy.
+- Gõ `w` trong Serial Monitor.
+
+Hai thao tác chỉ xóa `wifi_ssid`/`wifi_pass`, không xóa dữ liệu NVS khác. Serial
+in `[PROV] reset requested`; firmware khởi động lại và mở portal. Không ghi hoặc
+in mật khẩu Wi-Fi ra Serial.
+
+LED D1 trên GPIO26 báo trạng thái khi `ENABLE_PIR_LED == false`: nháy nhanh lúc
+portal đang mở, nháy chậm khi đang chờ Wi-Fi/MQTT, và sáng liên tục hai giây rồi
+tắt khi đã kết nối. Nếu bật PIR/LED, GPIO26 thuộc chức năng đèn chuyển động nên
+firmware chỉ báo trạng thái mạng qua Serial.
+
+Sơ đồ trạng thái để đưa vào báo cáo:
+
+```text
+Khởi động
+   │
+   ├─ NVS có Wi-Fi ──────────────┐
+   ├─ không có → fallback dev? ──┤
+   │                             v
+   │                        Kết nối Wi-Fi
+   │                         │          │
+   │                    thành công   lỗi liên tục 3 phút
+   │                         │          │
+   │                    NTP → MQTT      v
+   │                         │        Portal ← giữ BOOT 5 s / Serial w
+   │                         v          │
+   │                      Hoạt động     ├─ sai: báo lỗi, không lưu
+   │                                    ├─ đúng: lưu NVS → khởi động lại
+   └─ không có Wi-Fi ──────────────────>└─ 10 phút: thử Wi-Fi NVS cũ
+```
 
 `MQTT_TRANSPORT` có ba chế độ:
 
@@ -129,6 +195,7 @@ Serial monitor nhận các phím sau trong chế độ fake:
 | 6 | Lỗi đầu dò | Mỗi ba mẫu, lần lượt pH/nhiệt độ/độ đục null; hai số còn lại hợp lệ |
 | ? | Trợ giúp | In danh sách phím |
 | v | Chẩn đoán | In nhiệt độ, pH-pin-mV, turbidity-pin-mV và giá trị đã hiệu chuẩn; dùng được khi chưa có mạng |
+| w | Cài lại Wi-Fi | Xóa riêng Wi-Fi trong NVS, khởi động lại và mở portal |
 
 Muốn kiểm tra Last Will phải ngắt nguồn/Wi-Fi thật; không dùng một số đo giả để mô phỏng mất mạng.
 
@@ -141,9 +208,14 @@ python -m unittest discover -s firmware/tests -v
 ```
 
 Test biên dịch chính mã C++ trong `lib/AquariumCore`, kiểm tra giới hạn/buffer/null/retry, hiệu chuẩn,
-lọc nhiễu, offset nhiệt độ, warmup/hold PIR và vòng quay millis;
+lọc nhiễu, offset nhiệt độ, warmup/hold PIR, quyết định provisioning/giữ nút và vòng quay millis;
 sau đó đưa 69 JSON thật từ C++ qua schema backend và ingestion SQLite, kiểm tra chống trùng/cảnh báo.
-Không mô phỏng Wi-Fi, NTP hoặc MQTT task; các phần đó phải thử trên board.
+Không mô phỏng Wi-Fi, captive DNS/web, NTP hoặc MQTT task; các phần đó phải thử
+trên board. Checklist board thật: (1) xóa NVS và xác nhận lần đầu mở portal; (2)
+nhập sai mật khẩu và xác nhận Wi-Fi cũ không bị ghi đè; (3) nhập đúng, thấy log
+`[PROV] saved` và thiết bị reboot/kết nối MQTT; (4) giữ BOOT 5 giây; (5) tắt
+router hơn ba phút để portal mở, sau đó bật router và chờ timeout 10 phút để thử
+lại Wi-Fi cũ.
 
 Tham khảo API: [ESP-MQTT 4.4](https://docs.espressif.com/projects/esp-idf/en/v4.4/esp32/api-reference/protocols/mqtt.html),
 [PlatformIO ESP32 Dev Module](https://docs.platformio.org/en/stable/boards/espressif32/esp32dev.html).

@@ -19,7 +19,13 @@
 #else
 #include "config.example.h"
 #endif
+#if !defined(AQUARIUM_CONFIG_HAS_PORTAL_PASSWORD)
+namespace config {
+constexpr char PORTAL_PASSWORD[] = ""; // Compatibility with older local configs.
+}
+#endif
 #include "sensors.h"
+#include "wifi_provisioning.h"
 
 #if defined(AQUARIUM_CONFIG_HAS_MQTT_TRANSPORT)
 constexpr config::MqttTransport MQTT_TRANSPORT = config::MQTT_TRANSPORT;
@@ -44,6 +50,9 @@ static_assert(MQTT_TRANSPORT != config::MqttTransport::Wss || config::MQTT_PORT 
 static_assert(config::MQTT_KEEPALIVE_SECONDS > 0 && config::MQTT_KEEPALIVE_SECONDS < 100,
               "MQTT keepalive must stay below Cloudflare's idle WebSocket timeout");
 static_assert(config::FAKE_SCENARIO <= 6, "Fake scenario must be 0..6");
+static_assert(sizeof(config::PORTAL_PASSWORD) == 1 ||
+                  (sizeof(config::PORTAL_PASSWORD) >= 9 && sizeof(config::PORTAL_PASSWORD) <= 64),
+              "Portal password must be empty or 8..63 characters");
 
 namespace {
 std::atomic<bool> clockSynchronized{false};
@@ -51,9 +60,10 @@ std::atomic<bool> mqttConnected{false};
 std::atomic<bool> mqttEnded{false};
 esp_mqtt_client_handle_t mqtt = nullptr;
 aquarium::RetryBackoff mqttRetry;
+aquarium::HoldButton provisioningButton;
 aquarium::Scenario scenario = static_cast<aquarium::Scenario>(config::FAKE_SCENARIO);
+WifiProvisioning wifiProvisioning;
 std::uint32_t sequence = 0;
-std::uint32_t lastWifiAttempt = 0;
 std::uint32_t lastSample = 0;
 std::uint32_t lastClockLog = 0;
 std::uint32_t mqttStartedAt = 0;
@@ -64,6 +74,39 @@ char telemetryTopic[128];
 char statusTopic[128];
 char clientId[96];
 char willPayload[aquarium::PAYLOAD_CAPACITY];
+std::uint32_t statusLedChangedAt = 0;
+std::uint32_t statusLedConnectedAt = 0;
+bool statusLedLevel = false;
+bool statusLedWasConnected = false;
+
+void writeStatusLed(bool on) {
+    if (sensor_config::ENABLE_PIR_LED || statusLedLevel == on) return;
+    statusLedLevel = on;
+    digitalWrite(sensor_config::LED_PIN,
+                 on == sensor_config::LED_ACTIVE_HIGH ? HIGH : LOW);
+}
+
+void updateStatusLed(std::uint32_t now) {
+    if (sensor_config::ENABLE_PIR_LED) return;
+    const bool connected = !wifiProvisioning.portalActive() &&
+                           WiFi.status() == WL_CONNECTED && mqttConnected.load();
+    if (connected) {
+        if (!statusLedWasConnected) {
+            statusLedWasConnected = true;
+            statusLedConnectedAt = now;
+            writeStatusLed(true);
+        } else if (aquarium::elapsed(now, statusLedConnectedAt, 2000)) {
+            writeStatusLed(false);
+        }
+        return;
+    }
+    statusLedWasConnected = false;
+    const std::uint32_t interval = wifiProvisioning.portalActive() ? 150 : 600;
+    if (aquarium::elapsed(now, statusLedChangedAt, interval)) {
+        statusLedChangedAt = now;
+        writeStatusLed(!statusLedLevel);
+    }
+}
 
 bool timestampUtc(char (&buffer)[21]) {
     if (!clockSynchronized.load()) return false;
@@ -161,6 +204,7 @@ void serialCommands() {
     for (int i = 0; i < 16 && Serial.available(); ++i) {
         const char input = static_cast<char>(Serial.read());
         if (input == 'v') printSensorDiagnostics();
+        if (input == 'w') wifiProvisioning.resetCredentialsAndRestart();
 #if AQUARIUM_FAKE_SENSORS
         if (input >= '0' && input <= '6') {
             scenario = static_cast<aquarium::Scenario>(input - '0');
@@ -168,7 +212,7 @@ void serialCommands() {
         }
 #endif
         if (input == '?') {
-            Serial.println("[SENSORS] v = raw mV/temperature diagnostics; PIR/LED runs locally if enabled");
+            Serial.println("[SENSORS] v = diagnostics; w = erase Wi-Fi and open setup portal");
             Serial.println("[FAKE keys] 0 normal; 1 temp-low; 2 temp-high; 3 ph-low; 4 ph-high; 5 cloudy; 6 probe-error");
         }
     }
@@ -206,37 +250,46 @@ void setup() {
     Serial.printf("[BOOT] aquarium v2; mode=%s; device=%s\n",
                   AQUARIUM_FAKE_SENSORS ? "FAKE" : "REAL_SENSORS", config::DEVICE_ID);
     initializeSensors();
-    configured = config::WIFI_SSID[0] && config::MQTT_HOST[0] && aquarium::validDeviceId(config::DEVICE_ID);
-    if (!configured) {
-        Serial.println("[CONFIG] fill include/config.local.h: WIFI_SSID, MQTT_HOST, valid DEVICE_ID");
-        return;
+    pinMode(0, INPUT_PULLUP);
+    if (!sensor_config::ENABLE_PIR_LED) {
+        pinMode(sensor_config::LED_PIN, OUTPUT);
+        digitalWrite(sensor_config::LED_PIN, sensor_config::LED_ACTIVE_HIGH ? LOW : HIGH);
+    } else {
+        Serial.println("[LED] GPIO26 status indicator disabled because PIR/LED is enabled");
     }
-    snprintf(telemetryTopic, sizeof(telemetryTopic), "aquarium-monitoring/devices/%s/telemetry", config::DEVICE_ID);
-    snprintf(statusTopic, sizeof(statusTopic), "aquarium-monitoring/devices/%s/status", config::DEVICE_ID);
-    snprintf(clientId, sizeof(clientId), "aquarium-esp32-%s", config::DEVICE_ID);
-    WiFi.persistent(false);
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(config::WIFI_SSID, config::WIFI_PASSWORD);
-    lastWifiAttempt = millis();
-    Serial.println("[WiFi] connecting; serial '?' shows scenario keys");
+    configured = config::MQTT_HOST[0] && aquarium::validDeviceId(config::DEVICE_ID);
+    if (!configured) {
+        Serial.println("[CONFIG] fill include/config.local.h: MQTT_HOST and valid DEVICE_ID");
+    } else {
+        snprintf(telemetryTopic, sizeof(telemetryTopic), "aquarium-monitoring/devices/%s/telemetry", config::DEVICE_ID);
+        snprintf(statusTopic, sizeof(statusTopic), "aquarium-monitoring/devices/%s/status", config::DEVICE_ID);
+        snprintf(clientId, sizeof(clientId), "aquarium-esp32-%s", config::DEVICE_ID);
+    }
+    wifiProvisioning.begin(config::WIFI_SSID, config::WIFI_PASSWORD,
+                           config::DEVICE_ID, config::PORTAL_PASSWORD,
+                           config::WIFI_RETRY_MS);
+    Serial.println("[WiFi] serial '?' shows commands");
 }
 
 void loop() {
-    pollSensors(millis());
-    serialCommands();
-    if (!configured) { delay(20); return; }
     const std::uint32_t now = millis();
+    pollSensors(now);
+    serialCommands();
+    if (provisioningButton.update(now, digitalRead(0) == LOW)) {
+        wifiProvisioning.resetCredentialsAndRestart();
+    }
+    wifiProvisioning.loop(now);
+    updateStatusLed(now);
+    if (wifiProvisioning.portalActive()) {
+        if (mqtt) disposeMqtt();
+        delay(10);
+        return;
+    }
+    if (!configured) { delay(20); return; }
     if (WiFi.status() != WL_CONNECTED) {
         if (mqtt) {
             disposeMqtt();
             mqttRetry.failed(millis());
-        }
-        if (aquarium::elapsed(now, lastWifiAttempt, config::WIFI_RETRY_MS)) {
-            lastWifiAttempt = now;
-            WiFi.disconnect();
-            WiFi.begin(config::WIFI_SSID, config::WIFI_PASSWORD);
-            Serial.println("[WiFi] retrying");
         }
         delay(10);
         return;

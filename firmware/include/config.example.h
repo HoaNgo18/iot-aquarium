@@ -6,6 +6,10 @@
 namespace config {
 constexpr char WIFI_SSID[] = "";
 constexpr char WIFI_PASSWORD[] = "";
+// Password for the AquaSense-XXXX setup access point. Use 8..63 characters,
+// or leave empty for an open setup network. Print the chosen value on the label.
+#define AQUARIUM_CONFIG_HAS_PORTAL_PASSWORD 1
+constexpr char PORTAL_PASSWORD[] = "";
 // LAN IPv4 address of the computer running Mosquitto, NOT localhost or "mqtt".
 constexpr char MQTT_HOST[] = "";
 constexpr unsigned short MQTT_PORT = 1884; // Current Docker host mapping; verify MQTT_HOST_PORT

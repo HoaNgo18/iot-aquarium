@@ -175,4 +175,48 @@ private:
     std::uint32_t since_ = 0;
     std::uint32_t wait_ = 0;
 };
+
+constexpr std::uint32_t WIFI_PROVISION_AFTER_MS = 180000;
+constexpr std::uint32_t PORTAL_RETRY_STORED_WIFI_MS = 600000;
+constexpr std::uint32_t PROVISION_BUTTON_HOLD_MS = 5000;
+
+inline bool shouldStartPortal(bool hasCredentials, std::uint32_t now,
+                              std::uint32_t failureStartedAt, bool failureTimerActive,
+                              bool resetRequested = false) {
+    return resetRequested || !hasCredentials ||
+           (failureTimerActive && elapsed(now, failureStartedAt, WIFI_PROVISION_AFTER_MS));
+}
+
+inline bool shouldRetryStoredWifi(bool hasStoredCredentials, bool saveInProgress,
+                                  std::uint32_t now, std::uint32_t portalStartedAt) {
+    return hasStoredCredentials && !saveInProgress &&
+           elapsed(now, portalStartedAt, PORTAL_RETRY_STORED_WIFI_MS);
+}
+
+class HoldButton {
+public:
+    bool update(std::uint32_t now, bool pressed,
+                std::uint32_t holdMs = PROVISION_BUTTON_HOLD_MS) {
+        if (!pressed) {
+            pressed_ = false;
+            triggered_ = false;
+            return false;
+        }
+        if (!pressed_) {
+            pressed_ = true;
+            pressedAt_ = now;
+            return false;
+        }
+        if (!triggered_ && elapsed(now, pressedAt_, holdMs)) {
+            triggered_ = true;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    std::uint32_t pressedAt_ = 0;
+    bool pressed_ = false;
+    bool triggered_ = false;
+};
 }
