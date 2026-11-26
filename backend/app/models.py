@@ -103,6 +103,15 @@ class SensorHealthState(Base):
     missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AlertCondition(Base):
+    __tablename__ = "alert_conditions"
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    alert_type: Mapped[str] = mapped_column(String(32), primary_key=True)
+    pending_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clearing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sample_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Threshold(Base):
     __tablename__ = "aquarium_thresholds"
     __table_args__ = (
@@ -138,6 +147,11 @@ class Alert(Base):
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     message: Mapped[str] = mapped_column(String(255), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    threshold_low: Mapped[float | None] = mapped_column(Float)
+    threshold_high: Mapped[float | None] = mapped_column(Float)
+    value_at_start: Mapped[float | None] = mapped_column(Float)
+    peak_value: Mapped[float | None] = mapped_column(Float)
+    detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -186,4 +200,17 @@ class Reminder(Base):
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CareLog(Base):
+    __tablename__ = "care_logs"
+    __table_args__ = (CheckConstraint("action IN ('water_change','heater_adjust','clean_probe','recalibrate','feeding_change','filter_clean','other')", name="ck_care_action"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tank_id: Mapped[int] = mapped_column(ForeignKey("tanks.id", ondelete="CASCADE"), index=True)
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("aquarium_alerts.id", ondelete="SET NULL"), index=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500))
+    performed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

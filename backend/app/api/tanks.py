@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.database import get_db
-from app.models import Alert, Reminder, Tank, User
+from app.models import CareLog, Alert, Reminder, Tank, User
 from app.repositories.devices import get_device, get_or_create_device
 from app.repositories.telemetry import get_latest
 from app.schemas import TelemetryResponse, UTCResponse
@@ -130,6 +130,7 @@ def delete_tank(tank_id: int, user: User = Depends(current_user), db: Session = 
     # Bỏ ghép nối; dữ liệu đo của thiết bị vẫn giữ để có thể ghép lại.
     tank = _owned(db, user, tank_id)
     db.execute(delete(Reminder).where(Reminder.tank_id == tank.id))
+    db.execute(delete(CareLog).where(CareLog.tank_id == tank.id))
     db.delete(tank)
     db.commit()
     return Response(status_code=204)

@@ -35,10 +35,12 @@ def acknowledge_alert(device_id: str, alert_id: int, db: Session = Depends(get_d
 def alert_history(
     device_id: str,
     active_only: bool = False,
+    closed_only: bool = False,
+    before: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
     db: Session = Depends(get_db),
 ) -> list[Alert]:
-    return list_alerts(db, device_id, active_only, limit)
+    return list_alerts(db, device_id, active_only, limit, before, closed_only)
 
 
 @router.get("/{device_id}/thresholds", response_model=ThresholdResponse)

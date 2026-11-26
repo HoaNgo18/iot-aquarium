@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 import json
 import unittest
+from unittest.mock import patch
+from app.config import Settings
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -13,6 +15,12 @@ from app.models import Alert
 
 class AlertRuleTests(unittest.TestCase):
     def setUp(self):
+        # Existing regression suite explicitly exercises legacy 0/0/0 behavior.
+        policy_patch = patch("app.services.alert_service.get_settings", return_value=Settings(
+            _env_file=None, alert_confirm_seconds=0, alert_clear_seconds=0,
+            alert_temperature_hysteresis=0, alert_ph_hysteresis=0, alert_turbidity_hysteresis=0))
+        policy_patch.start()
+        self.addCleanup(policy_patch.stop)
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)

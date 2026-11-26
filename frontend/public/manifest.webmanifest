@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "AquaSense — Giám sát bể cá",
+  "short_name": "AquaSense",
+  "description": "Theo dõi nhiệt độ, pH, độ trong và lịch chăm sóc bể cá.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#082f49",
+  "background_color": "#0b0f14",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

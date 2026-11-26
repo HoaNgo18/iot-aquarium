@@ -23,3 +23,8 @@ def sensor_health(*, temperature_c, ph, ph_mv=None, turbidity_pct=None, turbidit
 def health_for(row):
     return sensor_health(**{key: getattr(row, key, None) for key in (
         "temperature_c", "ph", "ph_mv", "turbidity_pct", "turbidity_mv", "turbidity_reference_mv")})
+
+
+def missing_confirmed(missing_since, now, timeout):
+    """Pure grace-period predicate shared by production and offline replay."""
+    return missing_since is not None and (now-missing_since).total_seconds() >= timeout

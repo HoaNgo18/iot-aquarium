@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
+from app.config import Settings
 from app.api.deps import authorize_device
 from unittest import mock
 from app.ingest import ingest_message
@@ -22,6 +23,12 @@ from telemetry import SCENARIOS, TelemetryGenerator
 
 class AquariumApiTests(unittest.TestCase):
     def setUp(self):
+        # This existing API/realtime regression suite asserts legacy immediate behavior.
+        policy_patch = mock.patch("app.services.alert_service.get_settings", return_value=Settings(
+            _env_file=None, alert_confirm_seconds=0, alert_clear_seconds=0,
+            alert_temperature_hysteresis=0, alert_ph_hysteresis=0, alert_turbidity_hysteresis=0))
+        policy_patch.start()
+        self.addCleanup(policy_patch.stop)
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
@@ -53,6 +60,18 @@ class AquariumApiTests(unittest.TestCase):
         raw = json.dumps(document).encode()
         ingest_message(topic, raw, self.sessions)
         return document, build_realtime_events(topic, raw, self.sessions)
+
+    def test_default_confirmation_is_exposed_by_api_and_realtime(self):
+        with mock.patch("app.services.alert_service.get_settings", return_value=Settings(_env_file=None)):
+            for seconds in range(0, 65, 5):
+                _, events = self.send("turbidity-high", seconds=seconds)
+                active = self.client.get("/api/v1/devices/tank-api/alerts?active_only=true").json()
+                if seconds < 60:
+                    self.assertFalse(active)
+            alert = next(a for a in active if a["alert_type"] == "turbidity")
+            self.assertEqual(alert["started_at"], self.now.isoformat().replace("+00:00", "Z"))
+            self.assertEqual(alert["detected_at"], (self.now + timedelta(seconds=60)).isoformat().replace("+00:00", "Z"))
+            self.assertTrue(any(e["type"] == "alerts" and any(a["alert_type"] == "turbidity" for a in e["data"]) for e in events))
 
     def test_all_simulator_scenarios_are_accepted_by_pipeline(self):
         for index, scenario in enumerate(SCENARIOS):

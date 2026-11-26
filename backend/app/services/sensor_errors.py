@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from sqlalchemy import select
 from app.models import SensorHealthState, Device, Alert
-from app.domain.sensor_health import SENSOR_LABELS, health_for
+from app.domain.sensor_health import SENSOR_LABELS, health_for, missing_confirmed
 from app.domain.alert_rules import AlertDecision
 from app.repositories.alerts import apply_decision
 from app.services.device_settings import effective_settings
@@ -25,7 +25,7 @@ def utc(value):
 
 
 def apply_health_state(session, state, now, timeout):
-    active = state.missing_since is not None and (now - utc(state.missing_since)).total_seconds() >= timeout
+    active = missing_confirmed(utc(state.missing_since) if state.missing_since else None, now, timeout)
     apply_decision(session, state.device_id, AlertDecision(
         f"sensor_error_{state.sensor}", active, "critical",
         f"Không có số đo hợp lệ: {SENSOR_LABELS[state.sensor]}."), now)

@@ -3,6 +3,7 @@ import { computed, ref, provide, onMounted, onBeforeUnmount, watch, nextTick } f
 import { createSession, SessionKey } from './app/session'
 import { parseRoute, PAGE_TITLES, tankHref } from './app/route'
 import { readStorage, writeStorage, applyTheme, THEME_KEY } from './app/theme'
+import { updateAvailable, applyUpdate } from './app/pwa'
 import AppSidebar from './components/AppSidebar.vue'
 import AppIcon from './components/AppIcon.vue'
 import AuthView from './views/AuthView.vue'
@@ -11,6 +12,8 @@ import TanksView from './views/TanksView.vue'
 import TankDetailView from './views/TankDetailView.vue'
 import RemindersView from './views/RemindersView.vue'
 import NotificationsView from './views/NotificationsView.vue'
+import IncidentDetailView from './views/IncidentDetailView.vue'
+import IncidentHistoryView from './views/IncidentHistoryView.vue'
 import SettingsView from './views/SettingsView.vue'
 
 const session = createSession(), state = session.state
@@ -54,12 +57,19 @@ onBeforeUnmount(() => {
         <OverviewView v-if="route.page === 'overview'" />
         <TanksView v-else-if="route.page === 'tanks'" :key="hash" :add-on-open="addOnOpen" />
         <TankDetailView v-else-if="route.page === 'tank'" :key="route.deviceId" :device-id="route.deviceId!" />
+        <IncidentDetailView v-else-if="route.page==='incident'" :key="hash" :device-id="route.deviceId!" :alert-id="route.alertId!"/><IncidentHistoryView v-else-if="route.page==='incidents'"/>
         <RemindersView v-else-if="route.page === 'reminders'" />
         <NotificationsView v-else-if="route.page === 'notifications'" />
         <SettingsView v-else-if="route.page === 'settings'" />
         <div v-else class="shell-page shell-empty"><h1>Không tìm thấy trang</h1><a href="#/" class="shell-button">Về Tổng quan</a></div>
       </main>
     </div>
-    <div v-if="state.notice" class="shell-notice" role="status">{{ state.notice }}</div>
+  </div>
+  <div v-if="updateAvailable || (state.user && state.notice)" class="shell-notices">
+    <div v-if="state.user && state.notice" class="shell-notice" role="status">{{ state.notice }}</div>
+    <div v-if="updateAvailable" class="shell-notice shell-update">
+      <span role="status">Đã có phiên bản mới</span>
+      <button type="button" class="shell-button" @click="applyUpdate">Cập nhật</button>
+    </div>
   </div>
 </template>

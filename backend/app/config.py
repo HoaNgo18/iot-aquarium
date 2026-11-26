@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from app.domain.alert_policy import DEFAULT, SAMPLE_SECONDS
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,6 +24,13 @@ class Settings(BaseSettings):
     # Đăng ký tài khoản: "open" (ai cũng đăng ký được), "device" (phải nhập mã thiết bị + mã ghép nối
     # trên nhãn ESP32; tạo tài khoản và bể cùng lúc) hoặc "closed" (quản trị tạo bằng app.cli create-user).
     registration_mode: Literal["open", "device", "closed"] = "open"
+
+    alert_confirm_seconds: float = Field(default=DEFAULT.confirm_s, ge=0, allow_inf_nan=False)
+    alert_clear_seconds: float = Field(default=DEFAULT.clear_s, ge=0, allow_inf_nan=False)
+    alert_sample_seconds: float = Field(default=SAMPLE_SECONDS, gt=0, allow_inf_nan=False)
+    alert_temperature_hysteresis: float = Field(default=DEFAULT.hysteresis["temperature"], ge=0, allow_inf_nan=False)
+    alert_ph_hysteresis: float = Field(default=DEFAULT.hysteresis["ph"], ge=0, allow_inf_nan=False)
+    alert_turbidity_hysteresis: float = Field(default=DEFAULT.hysteresis["turbidity"], ge=0, allow_inf_nan=False)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

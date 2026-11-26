@@ -5,7 +5,7 @@ from statistics import median
 from sqlalchemy import select
 from app.models import Telemetry, ClarityBaseline
 from app.domain.alert_rules import AlertDecision
-from app.repositories.alerts import apply_decision
+from app.repositories.alerts import apply_decision, get_active_alert
 from app.domain.clarity_config import CLARITY_CONFIG
 from app.services.device_settings import effective_settings, clarity_revision
 
@@ -65,5 +65,17 @@ def process(session, row):
     duration = (utc(row.measured_at) - utc(row.clarity_since)).total_seconds()
     if row.clarity_state == "cloudy" and duration < rules.alert_after_seconds:
         return
+    current_alert = get_active_alert(session, row.device_id, "clarity")
     apply_decision(session, row.device_id, AlertDecision("clarity", row.clarity_state == "cloudy", "warning",
         f"Độ trong thấp kéo dài ít nhất {rules.alert_after_seconds // 60} phút. Kiểm tra đầu dò, bọt khí và lọc; cân nhắc thay nước phù hợp."), row.measured_at)
+
+    # Presentation metadata only; keep the existing clarity classification/timers unchanged.
+    session.flush()
+    active_alert = get_active_alert(session, row.device_id, "clarity")
+    if active_alert is not None and current_alert is None:
+        active_alert.threshold_low = rules.cloudy_below_pct
+        active_alert.value_at_start = row.clarity_pct
+        active_alert.peak_value = row.clarity_pct
+    elif active_alert is not None and active_alert.threshold_low is not None:
+        if active_alert.peak_value is None or row.clarity_pct < active_alert.peak_value:
+            active_alert.peak_value = row.clarity_pct

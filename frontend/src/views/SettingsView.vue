@@ -3,10 +3,16 @@ import {applyMotion,motionPreference,type MotionPreference} from '../app/motion'
 import { ref, reactive, watch, onBeforeUnmount } from 'vue'
 import { api, jsonBody } from '../app/api'
 import { useSession } from '../app/session'
+import { installApp, showInstall } from '../app/pwa'
 import { applyTheme, readStorage, writeStorage, themePreference, THEME_KEY, type ThemePreference } from '../app/theme'
 import type { User } from '../app/types'
 import PasswordField from '../components/PasswordField.vue'
 import AppIcon from '../components/AppIcon.vue'
+import AppDialog from '../components/AppDialog.vue'
+const installHelp = ref(false)
+async function requestInstall() {
+  installHelp.value = await installApp() === 'instructions'
+}
 const session = useSession(), state = session.state
 const preference = ref(themePreference(readStorage(THEME_KEY)))
 const themeOptions: { value: ThemePreference; label: string }[] = [{ value: 'light', label: 'Sáng' }, { value: 'dark', label: 'Tối' }, { value: 'system', label: 'Theo hệ thống' }]
@@ -54,6 +60,11 @@ async function logout() {
     <section class="shell-settings-section"><div><h2>Hồ sơ</h2><p class="shell-muted">Tên hiển thị xuất hiện trên thanh bên.</p></div><form class="shell-form" novalidate @submit.prevent="saveProfile"><label class="shell-field">Tên đăng nhập<input :value="state.user?.username" readonly autocomplete="username" /></label><label class="shell-field">Tên hiển thị<input v-model="displayName" required maxlength="64" autocomplete="name" :disabled="profileBusy" /></label><p v-if="profileError" role="alert" class="shell-error">{{ profileError }}</p><p v-if="profileMessage" role="status" class="shell-success">{{ profileMessage }}</p><div><button type="submit" class="shell-button is-primary" :disabled="profileBusy">{{ profileBusy ? 'Đang lưu…' : 'Lưu hồ sơ' }}</button></div></form></section>
     </div><div class="shell-settings-column"><section class="shell-settings-section"><div><h2>Đổi mật khẩu</h2><p class="shell-muted">Dùng ít nhất 8 ký tự.</p></div><form class="shell-form" novalidate @submit.prevent="savePassword"><PasswordField v-model="passwords.current" label="Mật khẩu hiện tại" :disabled="passwordBusy" /><PasswordField v-model="passwords.next" label="Mật khẩu mới" autocomplete="new-password" :disabled="passwordBusy" /><PasswordField v-model="passwords.confirm" label="Nhập lại mật khẩu mới" autocomplete="new-password" :disabled="passwordBusy" /><p v-if="passwordError" role="alert" class="shell-error">{{ passwordError }}</p><p v-if="passwordMessage" role="status" class="shell-success">{{ passwordMessage }}</p><div><button type="submit" class="shell-button is-primary" :disabled="passwordBusy">{{ passwordBusy ? 'Đang lưu…' : 'Đổi mật khẩu' }}</button></div></form></section>
     <section class="shell-settings-section"><div><h2>Phiên đăng nhập</h2><p class="shell-muted">Đăng xuất tài khoản trên trình duyệt này.</p></div><div><button type="button" class="shell-button" :disabled="logoutBusy" @click="logout"><AppIcon name="logout" />{{ logoutBusy ? 'Đang đăng xuất…' : 'Đăng xuất' }}</button><p v-if="logoutError" role="alert" class="shell-error">{{ logoutError }}</p></div></section>
+    <div v-if="showInstall"><button type="button" class="shell-button" @click="requestInstall">Cài ứng dụng</button></div>
     </div></div>
+    <AppDialog :open="installHelp" title="Cài ứng dụng" @close="installHelp = false">
+      <p>Bấm nút <strong>Chia sẻ</strong> trong Safari, rồi chọn <strong>Thêm vào MH chính</strong>.</p>
+      <p>Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu thấy tùy chọn này, rồi bấm <strong>Thêm</strong>.</p>
+    </AppDialog>
   </section>
 </template>

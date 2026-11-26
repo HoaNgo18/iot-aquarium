@@ -47,10 +47,19 @@ class AquariumMigrationTests(unittest.TestCase):
                 ph_module = importlib.util.module_from_spec(ph_spec)
                 ph_spec.loader.exec_module(ph_module)
                 ph_module.upgrade()
+                policy_spec = importlib.util.spec_from_file_location("policy_migration", path.with_name("0009_alert_policy.py"))
+                policy_module = importlib.util.module_from_spec(policy_spec)
+                policy_spec.loader.exec_module(policy_module)
+                policy_module.upgrade()
+                spec10 = importlib.util.spec_from_file_location("incident_migration", path.with_name("0010_incidents_care_logs.py"))
+                module10 = importlib.util.module_from_spec(spec10)
+                spec10.loader.exec_module(module10)
+                # References to accounts/tanks are added in migration 0008 in production.
+                module10.upgrade()
             self.assertEqual(connection.scalar(text("SELECT water_level_cm FROM telemetry WHERE id=1")), 75.5)
             self.assertEqual(connection.scalar(text("SELECT message FROM alerts WHERE id=1")), "Historical flood alert")
             inspector = inspect(connection)
-            for table in ("aquarium_telemetry", "aquarium_thresholds", "aquarium_alerts", "device_settings", "settings_changes", "sensor_health_states"):
+            for table in ("aquarium_telemetry", "aquarium_thresholds", "aquarium_alerts", "device_settings", "settings_changes", "sensor_health_states", "alert_conditions"):
                 self.assertIn(table, inspector.get_table_names())
                 columns = {c["name"] for c in inspector.get_columns(table)}
                 self.assertEqual(columns, set(Base.metadata.tables[table].columns.keys()))

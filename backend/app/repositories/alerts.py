@@ -34,6 +34,7 @@ def apply_decision(
     device_id: str,
     decision: AlertDecision,
     occurred_at: datetime,
+    *, detected_at: datetime | None = None,
 ) -> None:
     current = get_active_alert(session, device_id, decision.alert_type)
     if decision.active:
@@ -45,6 +46,7 @@ def apply_decision(
                     severity=decision.severity,
                     message=decision.message,
                     started_at=occurred_at,
+                    detected_at=detected_at,
                 )
             )
         else:
@@ -59,9 +61,15 @@ def list_alerts(
     device_id: str,
     active_only: bool,
     limit: int,
+    before: int | None = None,
+    closed_only: bool = False,
 ) -> list[Alert]:
     statement = select(Alert).where(Alert.device_id == device_id)
     if active_only:
         statement = statement.where(Alert.ended_at.is_(None))
-    statement = statement.order_by(Alert.started_at.desc(), Alert.id.desc()).limit(limit)
+    if closed_only:
+        statement = statement.where(Alert.ended_at.is_not(None))
+    if before is not None:
+        statement = statement.where(Alert.id < before)
+    statement = statement.order_by(Alert.id.desc()).limit(limit)
     return list(session.scalars(statement))

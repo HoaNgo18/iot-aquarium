@@ -104,8 +104,26 @@ class AlertResponse(UTCResponse):
     severity: str
     message: str
     started_at: datetime
+    threshold_low: float | None = None
+    threshold_high: float | None = None
+    value_at_start: float | None = None
+    peak_value: float | None = None
+
+    @computed_field
+    @property
+    def category(self) -> str:
+        from app.domain.incidents import category
+        return category(self.alert_type)
+
+    detected_at: datetime | None = None
     ended_at: datetime | None
     acknowledged_at: datetime | None
+
+    @model_validator(mode="after")
+    def detection_fallback(self):
+        if self.detected_at is None:
+            self.detected_at = self.started_at
+        return self
 
     @field_validator("message")
     @classmethod

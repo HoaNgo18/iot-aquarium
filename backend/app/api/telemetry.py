@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
+from pydantic import AwareDatetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, cast, func, Integer
 
 from app.database import get_db
 from app.models import Telemetry
@@ -42,3 +43,16 @@ def telemetry_history(
     db: Session = Depends(get_db),
 ) -> list[Telemetry]:
     return get_history(db, device_id, from_time, to_time, limit)
+
+
+@router.get("/{device_id}/telemetry/range", response_model=list[TelemetryResponse])
+def incident_range(device_id:str, from_time:Annotated[AwareDatetime,Query(alias="from")],
+                   to_time:Annotated[AwareDatetime,Query(alias="to")],db:Session=Depends(get_db)):
+    if from_time>=to_time or to_time-from_time>timedelta(days=7):
+        raise HTTPException(422,"Chọn khoảng thời gian hợp lệ, tối đa 7 ngày")
+    seconds=max(1,int((to_time-from_time).total_seconds()/480))
+    epoch=(cast(func.strftime('%s',Telemetry.measured_at),Integer) if db.bind.dialect.name=='sqlite' else func.extract('epoch',Telemetry.measured_at))
+    ranked=select(Telemetry.id.label('id'),func.row_number().over(partition_by=func.floor(epoch/seconds),
+        order_by=(Telemetry.measured_at.desc(),Telemetry.id.desc())).label('rank')).where(
+        Telemetry.device_id==device_id,Telemetry.measured_at>=from_time,Telemetry.measured_at<=to_time).subquery()
+    return list(db.scalars(select(Telemetry).join(ranked,Telemetry.id==ranked.c.id).where(ranked.c.rank==1).order_by(Telemetry.measured_at)))
