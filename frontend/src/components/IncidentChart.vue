@@ -11,9 +11,10 @@ const key=computed(()=>props.incident.category==='water'&&props.incident.metric?
 const keys=computed(()=>props.incident.category==='water'?[key.value]:['temperature_c','ph','clarity_pct'])
 const names:Record<string,string>={temperature_c:'Nhiệt độ (°C)',ph:'pH',clarity_pct:'Độ trong (%)',turbidity_pct:'Chỉ số độ trong cũ (%)'}
 const x=(t:number)=>50+(t-Date.parse(props.from))/(Date.parse(props.to)-Date.parse(props.from))*(width.value-70)
-const marks=computed(()=>[{label:'Bắt đầu',time:props.incident.started_at},{label:'Hệ thống báo',time:props.incident.detected_at},{label:'Đã xem',time:props.incident.acknowledged_at},...props.incident.care_logs.map(l=>({label:ACTIONS[l.action],time:l.performed_at})),{label:'Phục hồi',time:props.incident.ended_at}].filter(m=>m.time&&Date.parse(m.time)>=Date.parse(props.from)&&Date.parse(m.time)<=Date.parse(props.to)))
+const early=computed(()=>props.incident.alert_type.startsWith('forecast_'))
+const marks=computed(()=>[{label:'Bắt đầu',time:props.incident.started_at},{label:'Hệ thống báo',time:props.incident.detected_at},{label:'Đã xem',time:props.incident.acknowledged_at},...props.incident.care_logs.map(l=>({label:ACTIONS[l.action],time:l.performed_at})),{label:early.value?'Kết thúc':'Phục hồi',time:props.incident.ended_at}].filter(m=>m.time&&Date.parse(m.time)>=Date.parse(props.from)&&Date.parse(m.time)<=Date.parse(props.to)))
 function plot(metric:string){
- const a=props.incident,v=props.thresholds
+ const a=props.incident,v:Record<string,any>=early.value?{}:props.thresholds
  const low=a.category==='water'?a.threshold_low??(metric==='temperature_c'?v.temperature_min_c:metric==='ph'?v.ph_min:metric==='clarity_pct'?v.cloudy_below_pct:null):null
  const high=a.category==='water'?a.threshold_high??(metric==='temperature_c'?v.temperature_max_c:metric==='ph'?v.ph_max:metric==='turbidity_pct'?v.turbidity_warning_pct:null):null
  const segments=chartSegments(props.rows,metric),values=segments.flatMap(s=>s.map(p=>p.value)).concat([low,high].filter(Number.isFinite) as number[])

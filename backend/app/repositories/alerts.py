@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.alert_rules import AlertDecision
 from app.models import Alert, Threshold
+from app.services.push import enqueue_incident
 
 
 def get_or_create_threshold(session: Session, device_id: str) -> Threshold:
@@ -39,16 +40,12 @@ def apply_decision(
     current = get_active_alert(session, device_id, decision.alert_type)
     if decision.active:
         if current is None:
-            session.add(
-                Alert(
-                    device_id=device_id,
-                    alert_type=decision.alert_type,
-                    severity=decision.severity,
-                    message=decision.message,
-                    started_at=occurred_at,
-                    detected_at=detected_at,
-                )
+            alert = Alert(
+                device_id=device_id, alert_type=decision.alert_type, severity=decision.severity,
+                message=decision.message, started_at=occurred_at, detected_at=detected_at,
             )
+            session.add(alert)
+            enqueue_incident(session, alert)
         else:
             current.severity = decision.severity
             current.message = decision.message

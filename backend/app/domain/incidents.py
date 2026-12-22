@@ -6,6 +6,7 @@ def category(alert_type):
 
 def metric_for(alert_type):
     return {"temperature":"temperature_c", "ph":"ph", "turbidity":"turbidity_pct", "clarity":"clarity_pct",
+            "forecast_temperature":"temperature_c", "forecast_ph":"ph", "forecast_clarity":"clarity_pct",
             "sensor_error_temperature":"temperature_c", "sensor_error_ph":"ph", "sensor_error_clarity":"clarity_pct"}.get(alert_type)
 
 def excursion(value,low,high):

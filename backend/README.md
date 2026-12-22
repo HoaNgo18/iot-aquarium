@@ -68,3 +68,56 @@ SQLite test không thay thế kiểm thử PostgreSQL thật.
 
 Code chia theo `api → services/domain → repositories`. Hub WebSocket chuyển event từ thread Paho
 sang event loop FastAPI; client đọc lại REST khi nhận event để lấy ID/timestamp chuẩn.
+
+## Thông báo sự cố trên điện thoại
+
+Bản build PWA dùng Web Push qua HTTPS. Bản phát triển Vite không đăng ký service worker.
+Sau khi triển khai, vào **Cài đặt → Thông báo sự cố → Bật thông báo** trên từng thiết bị.
+Với iPhone, thêm trang từ Safari vào màn hình chính, mở từ biểu tượng đó rồi cấp quyền.
+Chọn **Gửi thử** và kiểm tra trên điện thoại. Phản hồi thành công chỉ xác nhận dịch vụ
+đẩy đã nhận yêu cầu. Khi thử một sự cố mới trên bể thử, đóng web và chạm vào thông báo
+để kiểm tra đúng bể và đúng sự cố. Đăng xuất sẽ tắt thông báo của trình duyệt hiện tại.
+Đổi mật khẩu sẽ tắt thông báo trên mọi thiết bị.
+
+Migration `0011_web_push` chạy khi container backend khởi động. Khóa VAPID sinh một lần
+khi tra cứu cài đặt lần đầu. Bảo vệ bản sao lưu PostgreSQL vì có khóa riêng và địa chỉ
+nhận thông báo. Giữ khóa khi chuyển máy chủ. `PUSH_CONTACT` mặc định là URL công khai
+của AquaSense. Khi tự triển khai ở nơi khác, thay bằng URL HTTPS liên hệ của đơn vị vận hành.
+Mạng Docker `push_out` cho phép backend gọi dịch vụ đẩy qua HTTPS, không mở cổng host.
+
+Mỗi sự cố mới ghi một tác vụ cho từng trình duyệt của chủ bể trong cùng giao dịch.
+Worker kiểm tra lại quyền, trạng thái đã xem và phục hồi trước khi gửi. Lỗi tạm thời
+được thử lại tối đa ba lần. Đăng ký hết hạn (404/410) bị xóa. Các sự cố đã mở trước
+khi đăng ký không được gửi lại. Khi chính máy chủ ngừng hoạt động hoặc mất Internet,
+việc gửi cũng bị gián đoạn.
+
+## Dự báo chạm ngưỡng và nhận biết lỗi đầu dò
+
+`app/domain/water_analysis.py` xử lý số đo của 6 giờ gần nhất, không cần dữ liệu huấn luyện:
+
+1. Gộp mẫu theo khung thời gian và lấy trung vị để bỏ xung nhiễu.
+2. Tìm bước nhảy. Nhiều chỉ số nhảy cùng lúc thường là thay nước, một chỉ số nhảy riêng thường là đầu dò.
+   Số đo dao động mạnh hoặc đứng yên tuyệt đối cũng bị đánh dấu là chưa tin cậy và không dùng để dự báo.
+3. Tính xu hướng bằng độ dốc Theil–Sen, chỉ công nhận khi kiểm định Mann–Kendall đủ mạnh.
+4. Khớp đường thẳng và các đường cong bão hòa. Chỉ dự báo khi mọi đường khớp hợp lý đều chạm ngưỡng.
+
+Backend chạy phân tích 5 phút một lần. Cảnh báo sớm mở khi dấu hiệu lặp lại ít nhất 5 phút, đóng khi hết
+dấu hiệu 20 phút hoặc khi số đo đã thật sự vượt ngưỡng (lúc đó cảnh báo thường tiếp quản).
+Tắt bằng `EARLY_WARNING_ENABLED=false`.
+
+Đánh giá trên dữ liệu tổng hợp, hoặc phát lại file CSV xuất từ web:
+
+```bash
+cd backend
+python -m app.evaluation.water_analysis_eval --seeds 30 --out ../docs/results
+python -m app.evaluation.water_analysis_eval --csv duong-dan-file.csv
+```
+
+## Thông báo Telegram
+
+1. Trong Telegram, mở @BotFather, gửi `/newbot` rồi làm theo hướng dẫn để lấy token.
+2. Điền `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` (không có @) vào `.env.prod` trên máy chủ (máy phát triển: `.env`). Không commit token.
+3. Khởi động lại backend. Migration `0012_telegram` chạy cùng lúc.
+4. Người dùng vào Cài đặt, bấm Kết nối Telegram, rồi bấm Bắt đầu trong Telegram.
+
+Backend tự hỏi Telegram (long polling), nên không cần webhook hay mở cổng. Mỗi token chỉ chạy trên một backend.

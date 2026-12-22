@@ -3,15 +3,16 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
+from app.config import get_settings
 from app.database import get_db
-from app.models import CareLog, Alert, Reminder, Tank, User
+from app.models import CareLog, Alert, Reminder, Tank, Threshold, User
 from app.repositories.devices import get_device, get_or_create_device
 from app.repositories.telemetry import get_latest
-from app.schemas import TelemetryResponse, UTCResponse
+from app.schemas import AlertResponse, TelemetryResponse, ThresholdResponse, UTCResponse
 from app.security import check_pairing_code
 
 
@@ -59,17 +60,26 @@ class TankResponse(UTCResponse):
     connectivity: str
     last_seen_at: datetime | None
     open_alerts: int
+    active_alerts: list[AlertResponse]
+    thresholds: ThresholdResponse | None
+    stale_after_seconds: float
     latest: TelemetryResponse | None
 
 
 def _response(db: Session, tank: Tank) -> TankResponse:
     device = get_device(db, tank.device_id)
     latest = get_latest(db, tank.device_id)
-    alerts = db.scalar(select(func.count(Alert.id)).where(Alert.device_id == tank.device_id, Alert.ended_at.is_(None))) or 0
+    alerts = db.scalars(select(Alert).where(
+        Alert.device_id == tank.device_id, Alert.ended_at.is_(None)
+    ).order_by(Alert.id.desc())).all()
+    thresholds = db.get(Threshold, tank.device_id)
     return TankResponse(
         id=tank.id, name=tank.name, device_id=tank.device_id, volume_l=tank.volume_l, species=tank.species,
         created_at=tank.created_at, connectivity=device.connectivity if device else "offline",
-        last_seen_at=device.last_seen_at if device else None, open_alerts=alerts,
+        last_seen_at=device.last_seen_at if device else None, open_alerts=len(alerts),
+        active_alerts=[AlertResponse.model_validate(row) for row in alerts],
+        thresholds=ThresholdResponse.model_validate(thresholds) if thresholds else None,
+        stale_after_seconds=max(60, 3 * get_settings().alert_sample_seconds),
         latest=TelemetryResponse.model_validate(latest) if latest else None,
     )
 

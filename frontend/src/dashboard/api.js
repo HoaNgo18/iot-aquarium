@@ -47,6 +47,12 @@ export async function snapshot(deviceId, minutes, signal) {
     request(deviceId, '/settings', { signal, nullable: true }),
     request(deviceId, '/telemetry/last-valid', { signal }),
   ]);
+  // A long-running incident can predate the latest 50 history entries.
+  if (alerts.length === 50) {
+    const open = await request(deviceId, '/alerts?active_only=true', { signal });
+    const known = new Set(alerts.map(row => row.id));
+    alerts.push(...open.filter(row => !known.has(row.id)));
+  }
   return { device, latest: decodeReading(latest), history: history.map(decodeReading).sort((a,b) => a.time - b.time), clarityHistory: (clarityHistory ?? history).map(decodeReading).sort((a,b) => a.time - b.time), thresholds: decodeThresholds(thresholds), alerts, baselines, clarityConfig, settings,
     lastValid: Object.fromEntries(['temperature', 'ph', 'clarity'].map(key => [key, decodeReading(lastValid[key])])) };
 }

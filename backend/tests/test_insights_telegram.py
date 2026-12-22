@@ -1,0 +1,251 @@
+from datetime import datetime, timedelta, timezone
+import importlib.util
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, inspect, select, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings
+from app.database import Base, get_db
+from app.domain.alert_rules import AlertDecision
+from app.main import create_app
+from app.models import Alert, CareLog, Device, Tank, TelegramLink, TelegramMessage, Telemetry, User
+from app.repositories.alerts import apply_decision
+from app.security import SESSION_COOKIE, issue_session
+from app.services.insights import check_forecasts
+from app.services.sensor_errors import suspend_sensor_errors
+from app.services.telegram import Reply, call, deliver_one, process_updates
+
+API = "/api/v1/telegram"
+NOW = datetime.now(timezone.utc)
+
+
+@pytest.fixture
+def store():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    event.listen(engine, "connect", lambda conn, _: conn.execute("pragma foreign_keys=on"))
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    with sessions.begin() as db:
+        db.add_all([User(id=n, username=str(n), password_hash="unused", display_name="Test") for n in [1, 2]])
+        db.add_all([Device(id="one", connectivity="online"), Device(id="two")])
+        db.flush()
+        db.add_all([Tank(id=1, owner_id=1, device_id="one", name="Bể khách"), Tank(id=2, owner_id=2, device_id="two", name="Bể hai")])
+    app = create_app(start_background_services=False)
+
+    def connection():
+        with sessions() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = connection
+    settings = Settings(_env_file=None, telegram_bot_token="secret-token", telegram_bot_username="aqua_bot")
+    with patch("app.services.telegram.get_settings", return_value=settings), \
+            patch("app.api.telegram.get_settings", return_value=settings), TestClient(app) as client:
+        client.cookies.set(SESSION_COOKIE, issue_session(1, 0))
+        yield client, sessions
+    engine.dispose()
+
+
+def fill(sessions, ph, hours=6.5, until=NOW, step=30):
+    count = int(hours * 3600 / step)
+    with sessions.begin() as db:
+        for i in range(count):
+            at = until - timedelta(seconds=(count - 1 - i) * step)
+            value = ph((count - 1 - i) * step / 3600) + 0.02 * (-1) ** i
+            db.add(Telemetry(device_id="one", sequence=i + 1, measured_at=at, temperature_c=27 + 0.06 * (i % 2), ph=value,
+                             ph_mv=1200 + 170 * value + i % 3, turbidity_mv=1400 + i % 5, turbidity_reference_mv=1500,
+                             signal_strength_dbm=-50, sensor_status="normal"))
+
+
+def link(client, sessions, chat=77):
+    url = client.post(API + "/link").json()["url"]
+    assert url.startswith("https://t.me/aqua_bot?start=")
+    sent = []
+    process_updates(sessions, [update(chat, "/start " + url.split("=")[1])], lambda *a: sent.append(a))
+    return sent
+
+
+def update(chat, message, kind="private", number=1):
+    return {"update_id": number, "message": {"chat": {"id": chat, "type": kind}, "text": message}}
+
+
+def alert(db, kind="ph", active=True):
+    apply_decision(db, "one", AlertDecision(kind, active, "warning", "pH 6.30; khoảng cấu hình 6.5–8.5."), datetime.now(timezone.utc))
+
+
+def deliver(sessions, reply=Reply(200)):
+    sent = []
+    while deliver_one(sessions, lambda chat, message, url: sent.append((chat, message, url)) or reply):
+        pass
+    return sent
+
+
+def test_insights_predict_and_open_one_forecast_alert(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 6.6 + 0.1 * ago)
+    data = client.get("/api/v1/tanks/1/insights").json()
+    assert data["level"] == "watch" and "pH có thể xuống dưới 6,50" in data["headline"]
+    assert data["metrics"]["ph"]["forecast"]["limit"] == 6.5
+    assert data["metrics"]["temperature"]["trend"] == "stable"
+    assert data["advice"][0]["metric"] == "ph" and "giảm" in data["advice"][0]["evidence"]
+    assert client.get("/api/v1/tanks/2/insights").status_code == 404
+
+    assert check_forecasts(sessions, NOW - timedelta(minutes=5)) == []
+    assert check_forecasts(sessions, NOW) == ["one"]
+    assert check_forecasts(sessions, NOW + timedelta(seconds=10)) == []
+    with sessions() as db:
+        row = db.scalar(select(Alert))
+        assert row.alert_type == "forecast_ph" and row.threshold_low == 6.5 and row.threshold_high is None
+    advice = client.get(f"/api/v1/tanks/1/alerts/{row.id}/advice").json()
+    assert advice and advice[0]["metric"] == "ph"
+    detail = client.get(f"/api/v1/devices/one/alerts/{row.id}").json()
+    assert detail["metric"] == "ph" and detail["category"] == "water"
+    with sessions.begin() as db:  # The real crossing replaces the prediction.
+        alert(db)
+    assert check_forecasts(sessions, NOW + timedelta(seconds=20)) == ["one"]
+    with sessions() as db:
+        assert db.get(Alert, row.id).ended_at is not None
+
+
+def test_insights_stale_empty_and_care_match(store):
+    client, sessions = store
+    assert client.get("/api/v1/tanks/1/insights").json()["level"] == "unknown"
+    fill(sessions, lambda ago: 7.6 if ago < 2 else 7.0)
+    assert "Chỉ một chỉ số" in client.get("/api/v1/tanks/1/insights").json()["events"][0]["text"]
+    with sessions.begin() as db:
+        db.add(CareLog(owner_id=1, tank_id=1, action="recalibrate", performed_at=NOW - timedelta(hours=2)))
+    assert "hiệu chuẩn lại bạn đã ghi" in client.get("/api/v1/tanks/1/insights").json()["events"][0]["text"]
+
+
+def test_link_status_options_and_privacy(store):
+    client, sessions = store
+    assert client.get(API).json() == {"enabled": True, "linked": False, "blocked": False, "notify_forecast": True, "notify_recovery": True}
+    url = client.post(API + "/link").json()["url"]
+    sent = []
+    send = lambda *a: sent.append(a)
+    process_updates(sessions, [update(9, "/start wrong"), update(9, "hello"), update(-5, "/start x", "group")], send)
+    assert len(sent) == 2 and not client.get(API).json()["linked"]
+    code = url.split("=")[1]
+    assert process_updates(sessions, [update(77, "/start " + code, number=8)], send) == 9
+    assert "Đã kết nối" in sent[-1][1] and client.get(API).json()["linked"]
+    process_updates(sessions, [update(88, "/start " + code)], send)
+    assert "hết hạn" in sent[-1][1]
+    process_updates(sessions, [update(77, "tình trạng")], send)
+    assert "Bể khách" in sent[-1][1] and "Bể hai" not in sent[-1][1]
+    options = {"notify_forecast": False, "notify_recovery": False}
+    assert client.put(API, json=options).json()["notify_forecast"] is False
+    assert client.delete(API).status_code == 204 and client.put(API, json=options).status_code == 404
+
+
+def test_expired_code(store):
+    client, sessions = store
+    code = client.post(API + "/link").json()["url"].split("=")[1]
+    with sessions.begin() as db:
+        db.get(TelegramLink, 1).link_code_expires_at = NOW - timedelta(minutes=1)
+    sent = []
+    process_updates(sessions, [update(77, "/start " + code)], lambda *a: sent.append(a))
+    assert "hết hạn" in sent[0][1] and not client.get(API).json()["linked"]
+
+
+def test_open_and_recovery_are_sent_once_to_the_owner(store):
+    client, sessions = store
+    link(client, sessions)
+    with sessions.begin() as db:
+        alert(db)
+        alert(db)
+        db.add(Alert(device_id="two", alert_type="ph", severity="warning", message="x", started_at=NOW))
+    sent = deliver(sessions)
+    assert len(sent) == 1 and sent[0][0] == 77
+    assert "Bể khách" in sent[0][1] and "Nên làm" in sent[0][1] and sent[0][2].endswith("/#/incidents/one/1")
+    with sessions.begin() as db:
+        alert(db, active=False)
+    assert "trở lại bình thường" in deliver(sessions)[0][1]
+    assert deliver(sessions) == []
+
+
+def test_short_outage_and_direct_close_send_nothing_misleading(store):
+    client, sessions = store
+    link(client, sessions)
+    with sessions.begin() as db:
+        alert(db, "offline")
+        alert(db, "sensor_error_ph")
+    sent = deliver(sessions)  # Offline waits five minutes, the probe message does not.
+    assert len(sent) == 1 and "Đầu dò pH" in sent[0][1]
+    with sessions.begin() as db:
+        alert(db, "offline", False)
+        suspend_sensor_errors(db, "one", datetime.now(timezone.utc))
+    assert ["đã đo lại được" in item[1] for item in deliver(sessions)] == [True]
+    with sessions.begin() as db:
+        db.scalar(select(TelegramMessage).where(TelegramMessage.status == "pending")).due_at = NOW - timedelta(minutes=1)
+    assert deliver(sessions) == []
+
+
+def test_retry_block_and_preferences(store):
+    client, sessions = store
+    link(client, sessions)
+    client.put(API, json={"notify_forecast": False, "notify_recovery": True})
+    with sessions.begin() as db:
+        alert(db, "forecast_ph")
+    assert deliver(sessions) == []
+    with sessions.begin() as db:
+        alert(db)
+    assert len(deliver(sessions, Reply(429, retry_after=40))) == 1
+    with sessions.begin() as db:
+        row = db.scalar(select(TelegramMessage).where(TelegramMessage.status == "pending"))
+        due = row.due_at if row.due_at.tzinfo else row.due_at.replace(tzinfo=timezone.utc)
+        assert due > datetime.now(timezone.utc) + timedelta(seconds=30)
+        row.due_at = NOW - timedelta(minutes=1)
+    assert len(deliver(sessions, Reply(403))) == 1
+    assert client.get(API).json()["blocked"]
+
+
+def test_test_message_rate_limit(store):
+    client, sessions = store
+    assert client.post(API + "/test").status_code == 404
+    link(client, sessions)
+    with patch("app.services.telegram.send_message", return_value=Reply(200)) as send:
+        assert client.post(API + "/test").status_code == 204
+        assert client.post(API + "/test").status_code == 429
+        send.assert_called_once()
+
+
+def test_disabled_server_queues_nothing(store):
+    client, sessions = store
+    link(client, sessions)
+    off = Settings(_env_file=None, telegram_bot_token="")
+    with patch("app.services.telegram.get_settings", return_value=off), patch("app.api.telegram.get_settings", return_value=off):
+        assert not client.get(API).json()["enabled"] and client.post(API + "/link").status_code == 503
+        with sessions.begin() as db:
+            alert(db)
+    with sessions() as db:
+        assert db.scalar(select(TelegramMessage)) is None
+
+
+def test_network_failure_never_logs_the_token(store, caplog):
+    with patch("urllib.request.urlopen", side_effect=OSError("https://api.telegram.org/botsecret-token/x")):
+        assert call("sendMessage", {}).status == 0
+    assert "secret-token" not in caplog.text
+
+
+def test_migration_matches_models():
+    path = Path(__file__).resolve().parents[1] / "alembic/versions/0012_telegram.py"
+    spec = importlib.util.spec_from_file_location("telegram_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE aquarium_alerts (id INTEGER PRIMARY KEY)"))
+        with Operations.context(MigrationContext.configure(connection)):
+            module.upgrade()
+            for table in ("telegram_links", "telegram_messages"):
+                expected = {c.name: c.nullable for c in Base.metadata.tables[table].columns}
+                assert {c["name"]: c["nullable"] for c in inspect(connection).get_columns(table)} == expected
+            module.downgrade()
+    engine.dispose()

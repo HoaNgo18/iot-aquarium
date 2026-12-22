@@ -1,0 +1,116 @@
+"""Rule-based explanations. Each suggestion states the observation behind it; none is a diagnosis."""
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from app.domain.water_analysis import Analysis, Event, MetricAnalysis
+
+NAMES = {"temperature": "Nhiệt độ", "ph": "pH", "clarity": "Độ trong"}
+ISSUES = {
+    "noisy": "Số đo dao động mạnh hơn hẳn lúc trước, thường do dây hoặc đầu nối lỏng.",
+    "frozen": "Tín hiệu đứng yên hoàn toàn, đầu dò có thể không còn đo thật.",
+    "moved": "Chỉ riêng chỉ số này nhảy đột ngột, có thể đầu dò bị dịch chuyển, bám bẩn hoặc mới hiệu chuẩn.",
+}
+CARE = {"water_change": "thay nước", "heater_adjust": "chỉnh máy sưởi", "clean_probe": "vệ sinh đầu dò",
+        "recalibrate": "hiệu chuẩn lại", "feeding_change": "đổi lượng thức ăn", "filter_clean": "vệ sinh lọc",
+        "other": "việc khác"}
+GRADUAL = {
+    ("temperature", "up"): ("Máy sưởi chạy liên tục hoặc phòng đang nóng lên",
+                            "Xem đèn máy sưởi có tắt khi đủ nhiệt không, và tránh nắng chiếu vào bể."),
+    ("temperature", "down"): ("Máy sưởi không chạy hoặc phòng đang lạnh đi",
+                              "Kiểm tra máy sưởi có điện, có nóng và còn ngập trong nước không."),
+    ("ph", "down"): ("Chất thải và thức ăn thừa tích tụ, hoặc nước ít chất đệm",
+                     "Hút cặn, giảm lượng thức ăn. Nếu thay nước, thay từng phần nhỏ để pH không đổi đột ngột."),
+    ("ph", "up"): ("Nước mới có pH cao, đá hoặc san hô tan ra, hoặc cây quang hợp mạnh ban ngày",
+                   "Đo pH nước máy đã để lắng và xem pH có hạ lại vào ban đêm không."),
+    ("clarity", "down"): ("Lọc yếu dần, nhiều cặn, hoặc mặt đầu dò bám bẩn",
+                          "Lau nhẹ đầu dò trước. Nếu nước vẫn đục thì kiểm tra bông lọc và lượng thức ăn."),
+}
+
+
+@dataclass(frozen=True)
+class CareAction:
+    action: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    cause: str
+    evidence: str
+    check: str
+
+
+def decimal(value: float, digits: int) -> str:
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def amount(metric: str, value: float) -> str:
+    if metric == "temperature":
+        return f"{decimal(value, 1)} °C"
+    return decimal(value, 2) if metric == "ph" else f"{decimal(value, 0)}%"
+
+
+def duration(seconds: float) -> str:
+    minutes = max(5, 5 * round(seconds / 300))
+    if minutes < 60:
+        return f"{minutes} phút"
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} giờ {rest} phút" if rest else f"{hours} giờ"
+
+
+def rate(metric: str, slope_per_hour: float) -> str:
+    size = abs(slope_per_hour)
+    text = f"{decimal(size, 1)} °C" if metric == "temperature" else decimal(size, 2) if metric == "ph" else f"{decimal(size, 1)}%"
+    return f"{'tăng' if slope_per_hour > 0 else 'giảm'} {text} mỗi giờ"
+
+
+def forecast_text(metric: str, item: MetricAnalysis) -> str:
+    forecast = item.forecast
+    verb = "vượt" if forecast.direction == "up" else "xuống dưới"
+    return f"{NAMES[metric]} có thể {verb} {amount(metric, forecast.limit)} sau khoảng {duration(forecast.eta_s)}."
+
+
+def matching_care(event: Event, care: list[CareAction]) -> CareAction | None:
+    near = [c for c in care if abs(c.at - event.at) <= timedelta(minutes=45)]
+    return min(near, key=lambda c: abs(c.at - event.at)) if near else None
+
+
+def event_text(event: Event, care: list[CareAction]) -> str:
+    changes = ", ".join(f"{NAMES[s.metric]} {amount(s.metric, s.before)} → {amount(s.metric, s.after)}" for s in event.steps)
+    match = matching_care(event, care)
+    if match:
+        return f"{changes}. Khớp với lần {CARE[match.action]} bạn đã ghi."
+    if event.kind == "multi":
+        return f"{changes}. Nhiều chỉ số đổi cùng lúc, giống khi thay nước hoặc nhấc đầu dò."
+    return f"{changes}. Chỉ một chỉ số đổi đột ngột."
+
+
+def suggestions(metric: str, direction: str, analysis: Analysis, care: list[CareAction]) -> list[Suggestion]:
+    """Most specific evidence first."""
+    item = analysis.metrics[metric]
+    found = []
+    if "noisy" in item.issues or "frozen" in item.issues:
+        issue = "noisy" if "noisy" in item.issues else "frozen"
+        found.append(Suggestion("Đầu dò hoặc dây nối có vấn đề", ISSUES[issue],
+                                "Cắm chặt lại dây, lau đầu dò, rồi đo lại trước khi xử lý nước."))
+    for event in reversed(analysis.events):
+        if not any(s.metric == metric for s in event.steps):
+            continue
+        match = matching_care(event, care)
+        if match:
+            found.append(Suggestion(f"Do lần {CARE[match.action]} gần đây", event_text(event, care),
+                                    "Theo dõi thêm 1 đến 2 giờ xem số đo có ổn định lại không."))
+        elif event.kind == "multi":
+            found.append(Suggestion("Vừa thay nước hoặc đầu dò bị nhấc khỏi nước", event_text(event, care),
+                                    "Xem các đầu dò còn ngập trong nước không. Nếu vừa thay nước, hãy ghi vào nhật ký."))
+        else:
+            found.append(Suggestion("Đầu dò bị dịch chuyển hoặc có tác động đột ngột", event_text(event, care),
+                                    "Kiểm tra vị trí đầu dò trước, sau đó mới xét đến nước."))
+        break
+    if (metric, direction) in GRADUAL and (item.slope_per_hour or 0) * (1 if direction == "up" else -1) > 0:
+        cause, check = GRADUAL[metric, direction]
+        found.append(Suggestion(cause, f"{NAMES[metric]} thay đổi từ từ, {rate(metric, item.slope_per_hour)}.", check))
+    if not found and (metric, direction) in GRADUAL:
+        cause, check = GRADUAL[metric, direction]
+        found.append(Suggestion(cause, "Chưa thấy dấu hiệu riêng trong số đo. Đây là nguyên nhân thường gặp.", check))
+    return found

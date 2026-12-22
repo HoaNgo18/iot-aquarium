@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends
 
-from app.api import care_logs, alerts, auth, clarity, devices, export, health, realtime, reminders, settings, tanks, telemetry
+from app.api import care_logs, alerts, auth, clarity, devices, export, health, insights, push, realtime, reminders, settings, tanks, telegram, telemetry
 from app.api.deps import authorize_device
 
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
+api_router.include_router(push.router)
+api_router.include_router(telegram.router)
 api_router.include_router(tanks.router)
+api_router.include_router(insights.router)
 api_router.include_router(reminders.router)
 api_router.include_router(care_logs.router)
 api_router.include_router(realtime.router)

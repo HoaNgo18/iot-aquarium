@@ -1,5 +1,6 @@
 import { computed, inject, reactive, type InjectionKey } from 'vue'
 import { api, ApiError, SESSION_EVENT } from './api'
+import { disablePush } from './push'
 import { reminderGroup } from './reminders'
 import type { User, Tank, Reminder, TankAlert } from './types'
 import type { AlertRecord } from '../types/monitoring'
@@ -47,7 +48,7 @@ export function createSession() {
             if (!valid()) return
             state.tanks = tanks; state.tanksError = ''; state.loadedTanks = true; state.loadingAlerts = true
             const alerts = await Promise.allSettled(tanks.map(async tank => {
-              const rows = await api<AlertRecord[]>(`/devices/${encodeURIComponent(tank.device_id)}/alerts?limit=50`, { signal })
+              const rows = tank.active_alerts ?? await api<AlertRecord[]>(`/devices/${encodeURIComponent(tank.device_id)}/alerts?active_only=true`, { signal })
               return rows.filter(row => !row.ended_at).map(row => ({ ...row, tank_name: tank.name }))
             }))
             if (!valid()) return
@@ -87,6 +88,7 @@ export function createSession() {
     } finally { state.checking = false }
   }
   async function logout() {
+    await disablePush().catch(() => {})
     await api<void>('/auth/logout', { method: 'POST' })
     clear(); state.expired = false
   }

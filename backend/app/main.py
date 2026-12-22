@@ -10,6 +10,9 @@ from app.config import get_settings
 from app.mqtt_consumer import MqttConsumer
 from app.realtime import RealtimeHub
 from app.database import SessionLocal
+from app.services import telegram
+from app.services.insights import check_forecasts
+from app.services.push import dispatch
 from app.services.sensor_errors import check_sensor_timeouts
 
 
@@ -31,19 +34,34 @@ def create_app(start_background_services: bool = True) -> FastAPI:
             except Exception:
                 logging.exception("Không thể kiểm tra thời gian mất dữ liệu cảm biến")
 
+    async def forecast_limits():
+        while True:
+            await asyncio.sleep(300)
+            try:
+                for device_id in await asyncio.to_thread(check_forecasts, SessionLocal):
+                    await realtime_hub.broadcast({"type": "alerts", "device_id": device_id, "data": []})
+            except Exception:
+                logging.exception("Không thể chạy dự báo chạm ngưỡng")
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         realtime_hub.bind_running_loop()
         if start_background_services:
             consumer.start()
-        monitor = asyncio.create_task(monitor_sensors()) if start_background_services else None
+        jobs = []
+        if start_background_services:
+            jobs = [dispatch(SessionLocal), monitor_sensors(), forecast_limits()]
+            if settings.telegram_bot_token:
+                jobs += [telegram.dispatch(SessionLocal), telegram.listen(SessionLocal)]
+        tasks = [asyncio.create_task(job) for job in jobs]
         try:
             yield
         finally:
-            if monitor:
-                monitor.cancel()
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
                 with suppress(asyncio.CancelledError):
-                    await monitor
+                    await task
             if start_background_services:
                 consumer.stop()
             realtime_hub.unbind_loop()

@@ -34,6 +34,13 @@ export function applyUpdate() {
 
 export function initPwa() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  navigator.serviceWorker.addEventListener('message', event => {
+    const { type, path } = event.data ?? {}
+    if (type === 'OPEN_INCIDENT' && typeof path === 'string' &&
+        /^\/#\/(?:notifications|incidents\/[A-Za-z0-9_-]+\/[0-9]+)$/.test(path)) {
+      location.hash = path.slice(1)
+    }
+  })
   const standalone = window.matchMedia('(display-mode: standalone)')
   const iosNavigator = navigator as Navigator & { standalone?: boolean }
   ios.value = /iPad|iPhone|iPod/.test(navigator.userAgent) ||

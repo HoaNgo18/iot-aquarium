@@ -82,3 +82,33 @@ self.addEventListener('fetch', event => {
     event.respondWith(cacheFirst(request))
   }
 })
+
+function incidentPath(data) {
+  return typeof data?.device === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(data.device) &&
+    Number.isSafeInteger(data.alert) && data.alert > 0
+    ? '/#/incidents/' + data.device + '/' + data.alert : '/#/notifications'
+}
+
+self.addEventListener('push', event => {
+  let data
+  try { data = event.data?.json() } catch { /* Still display a safe fallback. */ }
+  event.waitUntil(self.registration.showNotification(data?.title || 'AquaSense', {
+    body: data?.body || 'Bạn có thông báo mới. Mở ứng dụng để xem chi tiết.',
+    icon: '/icons/icon-192.png', tag: incidentPath(data),
+    data: { device: data?.device, alert: data?.alert },
+  }))
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const path = incidentPath(event.notification.data)
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window' })
+    for (const client of windows) {
+      if (new URL(client.url).pathname !== '/') continue
+      client.postMessage({ type: 'OPEN_INCIDENT', path })
+      return client.focus()
+    }
+    return self.clients.openWindow(path)
+  })())
+})

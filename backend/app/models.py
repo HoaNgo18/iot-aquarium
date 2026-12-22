@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from secrets import token_urlsafe
 
-from sqlalchemy import JSON, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -214,3 +215,64 @@ class CareLog(Base):
     note: Mapped[str | None] = mapped_column(String(500))
     performed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PushKey(Base):
+    __tablename__ = "push_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    public_key: Mapped[str] = mapped_column(String(100))
+    private_key: Mapped[str] = mapped_column(String(256))
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    browser_token: Mapped[str] = mapped_column(String(64), unique=True, default=token_urlsafe)
+    endpoint: Mapped[str] = mapped_column(String(2048), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(90))
+    auth: Mapped[str] = mapped_column(String(24))
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PushJob(Base):
+    __tablename__ = "push_jobs"
+
+    subscription_id: Mapped[int] = mapped_column(ForeignKey("push_subscriptions.id", ondelete="CASCADE"), primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("aquarium_alerts.id", ondelete="CASCADE"), primary_key=True)
+    tank_id: Mapped[int] = mapped_column(ForeignKey("tanks.id", ondelete="CASCADE"), index=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+
+
+class TelegramLink(Base):
+    __tablename__ = "telegram_links"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    chat_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    link_code: Mapped[str | None] = mapped_column(String(64), unique=True)
+    link_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notify_forecast: Mapped[bool] = mapped_column(default=True, server_default=true())
+    notify_recovery: Mapped[bool] = mapped_column(default=True, server_default=true())
+    blocked: Mapped[bool] = mapped_column(default=False, server_default=false())
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TelegramMessage(Base):
+    __tablename__ = "telegram_messages"
+    __table_args__ = (
+        CheckConstraint("kind IN ('opened', 'closed')", name="ck_telegram_kind"),
+        CheckConstraint("status IN ('pending', 'sent', 'skipped', 'failed')", name="ck_telegram_status"),
+        Index("ix_telegram_messages_status_due", "status", "due_at"),
+    )
+
+    alert_id: Mapped[int] = mapped_column(ForeignKey("aquarium_alerts.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)
+    status: Mapped[str] = mapped_column(String(8), default="pending")
+    attempts: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

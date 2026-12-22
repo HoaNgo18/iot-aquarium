@@ -67,7 +67,7 @@ services:
       SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in .env.prod}"
       COOKIE_SECURE: "true"
       REGISTRATION_MODE: "${REGISTRATION_MODE:-device}"
-    networks: [core]
+    networks: [core, push_out]
 
   frontend:
     logging: *default-logging
@@ -75,6 +75,7 @@ services:
     networks: [core, edge]
 
 networks:
+  push_out:
   core:
     internal: true
   edge:

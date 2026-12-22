@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     mqtt_password: str | None = None
     # Ký cookie phiên và sinh mã ghép nối. Bắt buộc đổi khi triển khai thật.
     secret_key: str = "dev-only-change-me"
+    push_contact: str = "https://app.dreamer02.id.vn"
+    # Để trống token thì tắt toàn bộ thông báo Telegram.
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    app_public_url: str = "https://app.dreamer02.id.vn"
+    notify_offline_delay_seconds: float = Field(default=300, ge=0, allow_inf_nan=False)
+    early_warning_enabled: bool = True
     session_days: int = 14
     cookie_secure: bool = False
     # Đăng ký tài khoản: "open" (ai cũng đăng ký được), "device" (phải nhập mã thiết bị + mã ghép nối

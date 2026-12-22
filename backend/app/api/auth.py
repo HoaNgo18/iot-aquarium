@@ -1,16 +1,17 @@
 import time
 from collections import defaultdict, deque
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.config import get_settings
 from app.database import get_db
-from app.models import Tank, User
+from app.models import PushSubscription, Tank, User
 from app.repositories.devices import get_or_create_device
+from app.services.push import BROWSER_COOKIE, remove_browser
 from app.security import SESSION_COOKIE, check_pairing_code, hash_password, issue_session, verify_password
 
 
@@ -92,7 +93,7 @@ def auth_config() -> dict[str, str]:
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
-def register(body: Registration, response: Response, db: Session = Depends(get_db)) -> User:
+def register(body: Registration, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
     mode = get_settings().registration_mode
     if mode == "closed":
         raise HTTPException(status_code=403, detail="Đăng ký tài khoản mới đang tắt. Liên hệ quản trị để được cấp tài khoản.")
@@ -111,6 +112,7 @@ def register(body: Registration, response: Response, db: Session = Depends(get_d
     if db.scalar(select(User.id).where(func.lower(User.username) == body.username)) is not None:
         raise HTTPException(status_code=409, detail="Tên đăng nhập đã được dùng")
     user = User(username=body.username, display_name=body.display_name, password_hash=hash_password(body.password))
+    remove_browser(db, request.cookies.get(BROWSER_COOKIE))
     db.add(user)
     if with_device:
         db.flush()
@@ -123,7 +125,7 @@ def register(body: Registration, response: Response, db: Session = Depends(get_d
 
 
 @router.post("/login", response_model=UserResponse)
-def login(body: Credentials, response: Response, db: Session = Depends(get_db)) -> User:
+def login(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
     if _too_many(body.username):
         raise HTTPException(status_code=429, detail="Đăng nhập sai quá nhiều lần. Thử lại sau 5 phút.")
     user = db.scalar(select(User).where(User.username == body.username))
@@ -131,12 +133,19 @@ def login(body: Credentials, response: Response, db: Session = Depends(get_db)) 
         _FAILURES[body.username].append(time.monotonic())
         raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
     _FAILURES.pop(body.username, None)
+    if token := request.cookies.get(BROWSER_COOKIE):
+        remove_browser(db, token, keep_owner=user.id)
+        db.commit()
     _set_session(response, user)
     return user
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response) -> Response:
+def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> Response:
+    if token := request.cookies.get(BROWSER_COOKIE):
+        remove_browser(db, token)
+        db.commit()
+    response.delete_cookie(BROWSER_COOKIE, path="/api/v1")
     response.status_code = 204
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
@@ -163,6 +172,7 @@ def change_password(body: PasswordChange, response: Response, user: User = Depen
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
     user.password_hash = hash_password(body.new_password)
+    db.execute(delete(PushSubscription).where(PushSubscription.owner_id == user.id))
     user.session_version += 1  # Đăng xuất mọi phiên cũ trên thiết bị khác.
     db.commit()
     _set_session(response, user)

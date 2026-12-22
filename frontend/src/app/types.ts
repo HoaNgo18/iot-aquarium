@@ -1,4 +1,4 @@
-import type { AlertRecord, TelemetryReading } from '../types/monitoring'
+import type { AlertRecord, TelemetryReading, Thresholds } from '../types/monitoring'
 
 export interface User { id: number; username: string; display_name: string }
 export interface Tank {
@@ -11,6 +11,9 @@ export interface Tank {
   connectivity: 'online' | 'offline'
   last_seen_at: string | null
   open_alerts: number
+  active_alerts?: AlertRecord[]
+  thresholds?: Thresholds | null
+  stale_after_seconds?: number
   latest: TelemetryReading | null
 }
 export type Repeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'

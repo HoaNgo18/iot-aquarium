@@ -1,0 +1,251 @@
+"""Telegram delivery: an outbox written with the alert, a sender loop, and a long-polling listener.
+
+Run one backend process only. Telegram rejects two processes polling the same bot (HTTP 409).
+"""
+import asyncio
+import json
+import logging
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import event, inspect, select, update
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.domain.advice import NAMES, decimal, duration
+from app.domain.incidents import category
+from app.domain.sensor_health import SENSOR_LABELS
+from app.models import Alert, Tank, TelegramLink, TelegramMessage
+from app.services.insights import build_insights, explain_incident
+from app.services.sensor_errors import utc
+
+VN = timezone(timedelta(hours=7))
+POLL_SECONDS = 5  # Short enough for a clean shutdown
+MAX_ATTEMPTS = 5
+LINK_MINUTES = 10
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int  # HTTP status, 0 when the network failed
+    result: object = None
+    retry_after: int = 0
+
+
+def call(method: str, payload: dict, timeout: float = 10) -> Reply:
+    # Never log the request or the exception: the URL contains the bot token.
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{get_settings().telegram_bot_token}/{method}",
+        json.dumps(payload).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return Reply(response.status, json.load(response).get("result"))
+    except urllib.error.HTTPError as error:
+        try:
+            retry = int(json.load(error).get("parameters", {}).get("retry_after", 0))
+        except (ValueError, AttributeError):
+            retry = 0
+        return Reply(error.code, retry_after=retry)
+    except Exception:
+        return Reply(0)
+
+
+def send_message(chat_id: int, text: str, url: str | None = None) -> Reply:
+    payload = {"chat_id": chat_id, "text": text}
+    if url:
+        payload["reply_markup"] = {"inline_keyboard": [[{"text": "Xem chi tiết", "url": url}]]}
+    return call("sendMessage", payload)
+
+
+@event.listens_for(Session, "after_flush")
+def queue_alert_changes(session, _context):
+    """Catch every way an alert opens or closes, inside the same transaction."""
+    if not get_settings().telegram_bot_token:
+        return
+    for alert in [row for row in session.new if isinstance(row, Alert)]:
+        _queue(session, alert, "opened")
+    for alert in [row for row in session.dirty if isinstance(row, Alert)]:
+        if alert.ended_at is not None and inspect(alert).attrs.ended_at.history.has_changes():
+            _queue(session, alert, "closed")
+
+
+def _queue(session, alert, kind):
+    now = datetime.now(timezone.utc)
+    connection = session.connection()
+    users = connection.execute(select(TelegramLink.user_id).join(Tank, Tank.owner_id == TelegramLink.user_id).where(
+        Tank.device_id == alert.device_id, TelegramLink.chat_id.is_not(None), TelegramLink.blocked.is_(False))).scalars().all()
+    delay = get_settings().notify_offline_delay_seconds if alert.alert_type == "offline" and kind == "opened" else 0
+    for user_id in users:
+        exists = connection.scalar(select(TelegramMessage.alert_id).where(
+            TelegramMessage.alert_id == alert.id, TelegramMessage.user_id == user_id, TelegramMessage.kind == kind))
+        if exists is None:
+            connection.execute(TelegramMessage.__table__.insert().values(
+                alert_id=alert.id, user_id=user_id, kind=kind, status="pending", attempts=0,
+                created_at=now, due_at=now + timedelta(seconds=delay)))
+
+
+def _metric(alert_type: str) -> str:
+    return {"turbidity": "clarity"}.get(alert_type, alert_type)
+
+
+def opened_text(tank_name: str, alert: Alert, advice: list[dict]) -> str:
+    when = utc(alert.started_at).astimezone(VN).strftime("%H:%M %d/%m")
+    kind = category(alert.alert_type)
+    if kind == "connectivity":
+        body = "Thiết bị mất kết nối. Hệ thống tạm không biết tình trạng nước."
+    elif kind == "sensor":
+        label = SENSOR_LABELS.get(alert.alert_type.removeprefix("sensor_error_"), "cảm biến")
+        body = f"Đầu dò {label} không gửi số đo hợp lệ. Đây không phải dấu hiệu nước có vấn đề."
+    else:
+        body = alert.message
+    icon = "🔮" if alert.alert_type.startswith("forecast_") else "⚠️"
+    lines = [f"{icon} {tank_name}", body, f"Từ {when}"]
+    if advice:
+        lines += ["", f"Có thể do: {advice[0]['cause']}.", f"Nên làm: {advice[0]['check']}"]
+    return "\n".join(lines)
+
+
+def closed_text(tank_name: str, alert: Alert) -> str:
+    kind = category(alert.alert_type)
+    subject = ("Thiết bị đã kết nối lại" if kind == "connectivity"
+               else f"Đầu dò {SENSOR_LABELS.get(alert.alert_type.removeprefix('sensor_error_'), 'cảm biến')} đã đo lại được" if kind == "sensor"
+               else f"{NAMES[_metric(alert.alert_type)]} đã trở lại bình thường")
+    lasted = duration((utc(alert.ended_at) - utc(alert.started_at)).total_seconds())
+    return f"✅ {tank_name}\n{subject} sau khoảng {lasted}."
+
+
+def status_text(session: Session, user_id: int) -> str:
+    tanks = list(session.scalars(select(Tank).where(Tank.owner_id == user_id).order_by(Tank.id)))
+    if not tanks:
+        return "Bạn chưa có bể nào trong AquaSense."
+    icons = {"ok": "✅", "watch": "🔮", "act": "⚠️", "unknown": "❔"}
+    blocks = []
+    for tank in tanks:
+        data = build_insights(session, tank)
+        metrics = data["metrics"]
+        values = [text for text in (
+            f"{decimal(metrics['temperature']['current'], 1)} °C" if metrics["temperature"]["current"] is not None else "",
+            f"pH {decimal(metrics['ph']['current'], 2)}" if metrics["ph"]["current"] is not None else "",
+            f"độ trong {decimal(metrics['clarity']['current'], 0)}%" if metrics["clarity"]["current"] is not None else "") if text]
+        blocks.append("\n".join(filter(None, [f"{icons[data['level']]} {tank.name}", f"{data['headline']}.", " · ".join(values)])))
+    return "\n\n".join(blocks)
+
+
+def _wanted(session: Session, message: TelegramMessage, alert: Alert, link: TelegramLink) -> bool:
+    forecast = alert.alert_type.startswith("forecast_")
+    if message.kind == "opened":
+        return alert.ended_at is None and alert.acknowledged_at is None and (link.notify_forecast or not forecast)
+    # Only report recovery for incidents the person was told about. A forecast has no recovery.
+    opened = session.get(TelegramMessage, (alert.id, message.user_id, "opened"))
+    return link.notify_recovery and not forecast and opened is not None and opened.status == "sent"
+
+
+def deliver_one(sessions, send=send_message) -> bool:
+    now = datetime.now(timezone.utc)
+    with sessions() as db:
+        message = db.scalar(select(TelegramMessage).where(TelegramMessage.status == "pending", TelegramMessage.due_at <= now)
+                            .order_by(TelegramMessage.due_at, TelegramMessage.kind.desc()).limit(1).with_for_update(skip_locked=True))
+        if message is None:
+            return False
+        key = (message.alert_id, message.user_id, message.kind)
+        alert, link = db.get(Alert, message.alert_id), db.get(TelegramLink, message.user_id)
+        tank = db.scalar(select(Tank).where(Tank.device_id == alert.device_id, Tank.owner_id == message.user_id))
+        if tank is None or link is None or link.chat_id is None or link.blocked or not _wanted(db, message, alert, link):
+            message.status = "skipped"
+            db.commit()
+            return True
+        text = (opened_text(tank.name, alert, explain_incident(db, tank, alert)) if message.kind == "opened"
+                else closed_text(tank.name, alert))
+        url = f"{get_settings().app_public_url.rstrip('/')}/#/incidents/{alert.device_id}/{alert.id}"
+        chat_id = link.chat_id
+        message.attempts += 1
+        message.due_at = now + timedelta(seconds=60)  # Lease: retried if the process dies while sending.
+        db.commit()
+    reply = send(chat_id, text, url)
+    with sessions() as db:
+        message = db.get(TelegramMessage, key)
+        if message is None:
+            return True
+        if reply.status == 200:
+            message.status, message.sent_at = "sent", datetime.now(timezone.utc)
+        elif reply.status in (0, 429) or reply.status >= 500:
+            if message.attempts >= MAX_ATTEMPTS:
+                message.status = "failed"
+            else:
+                wait = max(reply.retry_after, 5 * 3 ** (message.attempts - 1))
+                message.due_at = datetime.now(timezone.utc) + timedelta(seconds=wait)
+        else:
+            message.status = "failed"
+            if reply.status == 403:
+                db.execute(update(TelegramLink).where(TelegramLink.user_id == key[1], TelegramLink.chat_id == chat_id).values(blocked=True))
+        db.commit()
+    return True
+
+
+def handle_text(session: Session, chat_id: int, text: str) -> str:
+    """Answer one private message. Commits a new link when the code is valid."""
+    now = datetime.now(timezone.utc)
+    command, _, code = text.strip().partition(" ")
+    if command == "/start" and code:
+        link = session.scalar(select(TelegramLink).where(TelegramLink.link_code == code.strip()).with_for_update())
+        if link is None or link.link_code_expires_at is None or utc(link.link_code_expires_at) < now:
+            return "Liên kết đã hết hạn. Vào AquaSense, mở Cài đặt và bấm Kết nối Telegram để lấy liên kết mới."
+        link.chat_id, link.blocked, link.link_code, link.link_code_expires_at = chat_id, False, None, None
+        session.commit()
+        return ("Đã kết nối với AquaSense. Bạn sẽ nhận tin khi bể có dấu hiệu bất thường.\n\n"
+                "Nhắn bất kỳ lúc nào để xem tình trạng bể.\n\n" + status_text(session, link.user_id))
+    link = session.scalar(select(TelegramLink).where(TelegramLink.chat_id == chat_id).limit(1))
+    if link is None:
+        return "Vào AquaSense, mở Cài đặt và bấm Kết nối Telegram để bắt đầu."
+    if link.blocked:  # Writing again means the person unblocked the bot.
+        link.blocked = False
+        session.commit()
+    return status_text(session, link.user_id)
+
+
+def process_updates(sessions, updates: list[dict], send=send_message) -> int | None:
+    offset = None
+    for item in updates:
+        offset = item["update_id"] + 1
+        message = item.get("message") or {}
+        chat = message.get("chat") or {}
+        # Group chats are ignored so that tank data stays private.
+        if chat.get("type") != "private" or not isinstance(message.get("text"), str):
+            continue
+        try:
+            with sessions() as db:
+                answer = handle_text(db, chat["id"], message["text"])
+            send(chat["id"], answer)
+        except Exception:
+            logging.exception("Không thể trả lời tin nhắn Telegram")
+    return offset
+
+
+async def dispatch(sessions):
+    while True:
+        try:
+            if await asyncio.to_thread(deliver_one, sessions):
+                continue
+        except Exception:
+            logging.exception("Không thể xử lý hàng đợi Telegram")
+        await asyncio.sleep(3)
+
+
+async def listen(sessions):
+    offset = None
+    while True:
+        try:
+            payload = {"timeout": POLL_SECONDS, "allowed_updates": ["message"]}
+            if offset is not None:
+                payload["offset"] = offset
+            reply = await asyncio.to_thread(call, "getUpdates", payload, POLL_SECONDS + 5)
+            if reply.status == 200:
+                offset = await asyncio.to_thread(process_updates, sessions, reply.result or []) or offset
+                continue
+            logging.warning("Telegram getUpdates trả về HTTP %s", reply.status)
+            await asyncio.sleep(max(10, reply.retry_after))
+        except Exception:
+            logging.exception("Không thể nhận tin nhắn Telegram")
+            await asyncio.sleep(10)
