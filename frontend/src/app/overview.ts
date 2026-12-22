@@ -1,3 +1,4 @@
+import { niceScale } from '../dashboard/chart-layout.js'
 import { ACTIONS, chartSegments, incidentHref, type CareLog } from './incidents.ts'
 import { tankHref } from './route.ts'
 import type { MetricKey } from './insights.ts'
@@ -65,46 +66,34 @@ const HOUR = 3600000
 /** Above this the clarity probe is out of its range, the same rule as describeTank. */
 const CLARITY_MAX = 120
 
-export interface HourBar { hour: number; from: number; to: number; low: number; high: number; bottom: number; height: number; outside: boolean }
-const quantile = (sorted: number[], part: number) => sorted[Math.round(part * (sorted.length - 1))]
+export interface HourPoint { hour: number; from: number; to: number; value: number; outside: boolean }
 
 /**
- * The last 24 hours of one metric as one bar per hour. A bar covers the middle 80% of that hour,
- * so a few bad samples do not stretch the chart. Hours without samples have no bar.
- * `bottom` and `height` are percentages of the chart height. Null when there is nothing to draw.
+ * The last 24 hours of one metric as one reading per hour: the middle value of that hour,
+ * so a few bad samples do not move the line. Hours without samples have no point.
+ * Null when there is nothing to draw.
  */
 export function dayHours(rows: Record<string, any>[], metric: MetricKey, low: number | null, high: number | null, now: number) {
   const points = chartSegments(rows, FIELD[metric]).flat()
     .filter(point => point.time >= now - DAY && point.time <= now && (metric !== 'clarity' || point.value <= CLARITY_MAX))
   if (!points.length) return null
   const isOutside = (value: number) => (low != null && value < low) || (high != null && value > high)
-  const hours = new Map<number, number[]>()
+  const byHour = new Map<number, number[]>()
   for (const { time, value } of points) {
     const hour = Math.min(23, Math.floor((time - now + DAY) / HOUR))
-    hours.set(hour, [...hours.get(hour) ?? [], value])
+    byHour.set(hour, [...byHour.get(hour) ?? [], value])
   }
-  const bars = [...hours].sort((a, b) => a[0] - b[0]).map(([hour, values]) => {
-    values.sort((a, b) => a - b)
-    return { hour, from: now - DAY + hour * HOUR, to: now - DAY + (hour + 1) * HOUR, low: quantile(values, .1), high: quantile(values, .9), outside: isOutside(quantile(values, .5)) }
+  const hours: HourPoint[] = [...byHour].sort((a, b) => a[0] - b[0]).map(([hour, values]) => {
+    const value = values.sort((a, b) => a - b)[Math.floor(values.length / 2)]
+    return { hour, from: now - DAY + hour * HOUR, to: now - DAY + (hour + 1) * HOUR, value, outside: isOutside(value) }
   })
-  const edges = [...bars.flatMap(bar => [bar.low, bar.high]), ...[low, high].filter((value): value is number => value != null)]
-  const bottom = Math.min(...edges), top = Math.max(...edges)
-  const span = Math.max(top - bottom, MIN_SPAN[metric]) * 1.16, floor = (bottom + top - span) / 2
-  const height = (value: number) => (value - floor) / span * 100
-  const all = points.map(point => point.value).sort((a, b) => a - b)
+  const edges = [...hours.map(point => point.value), ...[low, high].filter((value): value is number => value != null)]
+  const middle = (Math.min(...edges) + Math.max(...edges)) / 2, half = Math.max(Math.max(...edges) - Math.min(...edges), MIN_SPAN[metric]) / 2 * 1.1
   return {
-    // Where the readings were most of the day.
-    low: quantile(all, .1), high: quantile(all, .9),
-    outside: all.some(isOutside), allOutside: all.every(isOutside),
-    band: low != null && high != null ? { low, high, bottom: height(low), height: height(high) - height(low) } : null,
-    bars: bars.map(bar => ({ ...bar, bottom: height(bar.low), height: height(bar.high) - height(bar.low) })) as HourBar[],
+    hours, scale: niceScale(metric === 'temperature' ? middle - half : Math.max(0, middle - half), middle + half, 4),
+    outside: hours.some(point => point.outside), allOutside: hours.every(point => point.outside),
+    band: low != null && high != null ? { low, high } : null,
   }
-}
-
-/** Hours that really have samples; gaps over ten minutes do not count. */
-export function coveredHours(rows: { measured_at: string }[]) {
-  const times = rows.map(row => Date.parse(row.measured_at)).filter(Number.isFinite).sort((a, b) => a - b)
-  return times.reduce((sum, time, i) => sum + (i && time - times[i - 1] <= 600000 ? time - times[i - 1] : 0), 0) / 3600000
 }
 
 export interface DayEvent { key: string; at: number; tank: Tank; count: number; href: string; alert?: AlertRecord; title?: string }

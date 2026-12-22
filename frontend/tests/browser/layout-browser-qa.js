@@ -30,7 +30,7 @@ async page => {
   if (await page.locator('#device-card').count()) throw new Error('Device card remains');
   if (await page.locator('#alert-content .alert-item').count() !== 2) throw new Error('Compact screen should show two alerts');
   if (!await page.locator('#metric-select option[value="temperature"]').evaluate(option => option.disabled)) throw new Error('Empty metric enabled');
-  if (!(await page.locator('#chart-gaps').innerText()).includes('Không có dữ liệu')) throw new Error('Gap not annotated');
+  if (!(await page.locator('#chart-legend').innerText()).includes('Không có số đo')) throw new Error('Gap not annotated');
   await page.locator('#connection-pill').click();
   await page.getByText('-58 dBm', { exact: true }).waitFor();
   await page.locator('#device-info').getByRole('button', { name: 'Đóng' }).click();

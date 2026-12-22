@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lastKnownReading, readingState, elapsedLabel, phReading, metricCardStatus } from '../src/dashboard/reading-state.js';
-import { chartTimeline, paddedRange, timeTicks } from '../src/dashboard/chart-layout.js';
+import { chartTimeline, labelledPoints, niceScale, paddedRange, timeTicks } from '../src/dashboard/chart-layout.js';
 test('disconnect preserves the last valid reading, never becomes a live reading', () => {
   const now = Date.now(), row = { time: new Date(now - 7200000), clarity: 84, clarityState: 'slight' };
   const known = lastKnownReading('clarity', [null, row, { time: new Date(now), clarity: null }]);
@@ -57,13 +57,26 @@ test('all metric cards use the same five user-facing statuses', () => {
   const cases = [
     [{ readingKind: 'live', sensorHealthy: true, calibrated: true, thresholdStatus: 'normal' }, 'Bình thường'],
     [{ readingKind: 'live', sensorHealthy: true, calibrated: true, thresholdStatus: 'warning' }, 'Cần chú ý'],
-    [{ readingKind: 'stale', sensorHealthy: true, calibrated: true, thresholdStatus: 'normal' }, 'Mất kết nối'],
+    [{ readingKind: 'stale', sensorHealthy: true, calibrated: true, thresholdStatus: 'normal' }, 'Chưa có số đo mới'],
     [{ readingKind: 'live', sensorHealthy: false, calibrated: true, thresholdStatus: 'normal' }, 'Lỗi cảm biến'],
-    [{ readingKind: 'live', sensorHealthy: true, calibrated: false, thresholdStatus: 'normal' }, 'Chưa hiệu chỉnh'],
+    [{ readingKind: 'live', sensorHealthy: true, calibrated: false, thresholdStatus: 'normal' }, 'Chưa hiệu chuẩn'],
   ];
   for (const metric of ['temperature', 'ph', 'clarity']) {
     for (const [input, expected] of cases) {
       assert.equal(metricCardStatus({ metric, ...input }).label, expected, `${metric}: ${expected}`);
     }
   }
+});
+
+test('axis uses round numbers that cover the data', () => {
+  assert.deepEqual(niceScale(5.8, 31.2).ticks, [0, 10, 20, 30, 40]);
+  assert.deepEqual(niceScale(6.3, 8.7).ticks, [6, 6.5, 7, 7.5, 8, 8.5, 9]);
+  assert.deepEqual(niceScale(7, 7), { min: 7, max: 7.2, ticks: [7, 7.2] });
+});
+
+test('value labels keep the newest, highest and lowest and never overlap', () => {
+  const points = [5, 9, 4, 6, 6, 7].map((value, i) => ({ x: i * 50, value }));
+  assert.deepEqual(labelledPoints(points, [0, 200], 60).map(item => [item.index, item.below]), [[1, false], [5, false]]);
+  assert.deepEqual(labelledPoints(points, [], 40).map(item => [item.index, item.below]), [[1, false], [2, true], [5, false]]);
+  assert.deepEqual(labelledPoints([], [0], 60), []);
 });

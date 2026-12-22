@@ -11,6 +11,7 @@ from app.models import Telemetry, AlertCondition
 from app.config import get_settings
 from app.domain.alert_policy import AlertPolicy, ConditionState, advance
 from app.domain.alert_rules import AlertDecision
+from app.domain.clock import latest_believable
 from app.repositories.alerts import get_active_alert
 from app.services.sensor_errors import observe_sensor_health, suspend_sensor_errors, utc
 
@@ -73,6 +74,9 @@ def apply_water_policy(session, payload, metric, thresholds):
         condition = AlertCondition(device_id=payload.device_id, alert_type=metric)
         session.add(condition)
     current = get_active_alert(session, payload.device_id, metric)
+    # Timers left by a future sample would ignore every real one until that time.
+    if condition.last_sample_at and utc(condition.last_sample_at) > latest_believable():
+        condition.pending_since = condition.clearing_since = condition.last_sample_at = None
     previous = ConditionState(condition.pending_since and utc(condition.pending_since), current is not None,
                               condition.clearing_since and utc(condition.clearing_since),
                               condition.last_sample_at and utc(condition.last_sample_at))

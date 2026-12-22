@@ -36,7 +36,7 @@ async function save() {
 async function remove() {
   if (!deleting.value) return
   busy.value = true; deleteError.value = ''
-  try { await api<void>(`/tanks/${deleting.value.id}`, { method: 'DELETE' }); deleting.value = null; session.notify('Đã bỏ ghép nối bể. Dữ liệu đo vẫn được giữ.'); await session.refresh(true) }
+  try { await api<void>(`/tanks/${deleting.value.id}`, { method: 'DELETE' }); deleting.value = null; session.notify('Đã xoá bể.'); await session.refresh(true) }
   catch (cause) { deleteError.value = (cause as Error).message }
   finally { busy.value = false }
 }
@@ -44,18 +44,18 @@ onMounted(() => { if (props.addOnOpen) open() })
 </script>
 <template>
   <section class="shell-page">
-    <header class="shell-page-heading"><div><p class="shell-eyebrow">KHÔNG GIAN CỦA BẠN</p><h1>Bể của tôi</h1><p class="shell-muted">Theo dõi từng bể, chăm sóc theo cách của bạn.</p></div><button type="button" class="shell-button is-primary" @click="open()"><AppIcon name="plus" />Thêm bể</button></header>
+    <header class="shell-page-heading"><h1>Bể của tôi</h1><button type="button" class="shell-button is-primary" @click="open()"><AppIcon name="plus" />Thêm bể</button></header>
     <div v-if="state.tanksError" class="shell-error-box" role="alert"><p>{{ state.tanksError }}</p><button type="button" class="shell-button" @click="session.refresh(true)">Thử lại</button></div>
     <p v-if="state.loadingTanks && !state.loadedTanks" class="shell-loading" role="status">Đang tải các bể của bạn…</p>
-    <div v-else-if="!state.tanks.length && !state.tanksError" class="shell-empty"><AppIcon name="tanks" :size="42" /><h2>Bể cá đầu tiên đang chờ bạn</h2><p>Thêm mã thiết bị và mã ghép nối để bắt đầu nhận số đo.</p><button type="button" class="shell-button is-primary" @click="open()">Thêm bể đầu tiên</button></div>
+    <div v-else-if="!state.tanks.length && !state.tanksError" class="shell-empty"><AppIcon name="tanks" :size="42" /><h2>Chưa có bể nào</h2><p>Bạn cần mã thiết bị và mã ghép nối in trên nhãn thiết bị.</p><button type="button" class="shell-button is-primary" @click="open()">Thêm bể đầu tiên</button></div>
     <div v-else class="shell-tank-grid"><TankCard v-for="tank in state.tanks" :key="tank.id" :tank="tank" :now="state.now.getTime()" @edit="open" @remove="deleting = $event; deleteError = ''" /></div>
     <AppDialog :open="formOpen" :title="editing ? 'Sửa thông tin bể' : 'Thêm bể mới'" :busy="busy" @close="formOpen = false">
       <form class="shell-form" novalidate @submit.prevent="save"><label class="shell-field">Tên bể<input v-model="form.name" maxlength="64" required :disabled="busy" placeholder="Ví dụ: Bể phòng khách" /></label>
-        <template v-if="!editing"><label class="shell-field">Mã thiết bị<input v-model="form.device_id" maxlength="64" required :disabled="busy" autocapitalize="none" spellcheck="false" placeholder="tank-ds18b20-001" /></label><label class="shell-field">Mã ghép nối<input v-model="form.pairing_code" maxlength="12" required :disabled="busy" autocomplete="off" spellcheck="false" aria-describedby="pairing-hint" placeholder="XXXX-XXXX" /></label><p id="pairing-hint" class="shell-hint">In trên nhãn thiết bị, dạng XXXX-XXXX. Liên hệ người cài đặt nếu chưa có mã.</p></template>
+        <template v-if="!editing"><label class="shell-field">Mã thiết bị<input v-model="form.device_id" maxlength="64" required :disabled="busy" autocapitalize="none" spellcheck="false" placeholder="tank-ds18b20-001" /></label><label class="shell-field">Mã ghép nối<input v-model="form.pairing_code" maxlength="12" required :disabled="busy" autocomplete="off" spellcheck="false" aria-describedby="pairing-hint" placeholder="XXXX-XXXX" /></label><p id="pairing-hint" class="shell-hint">In trên nhãn thiết bị, dạng XXXX-XXXX. Liên hệ người cài đặt nếu chưa có mã.</p></template><label v-else class="shell-field">Mã thiết bị<input :value="form.device_id" readonly /></label>
         <div class="shell-form-pair"><label class="shell-field">Thể tích (lít, tuỳ chọn)<input v-model="form.volume_l" type="number" min="0.1" max="100000" step="any" inputmode="decimal" :disabled="busy" /></label><label class="shell-field">Loài cá (tuỳ chọn)<input v-model="form.species" maxlength="64" :disabled="busy" placeholder="Ví dụ: Cá vàng" /></label></div>
         <p v-if="error" class="shell-error" role="alert">{{ error }}</p><div class="shell-actions"><button type="button" class="shell-button" :disabled="busy" @click="formOpen = false">Hủy</button><button type="submit" class="shell-button is-primary" :disabled="busy">{{ busy ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Thêm bể' }}</button></div>
       </form>
     </AppDialog>
-    <ConfirmDialog :open="!!deleting" title="Xoá bể khỏi tài khoản?" :message="`Bể “${deleting?.name ?? ''}” sẽ được bỏ ghép nối. Dữ liệu đo vẫn được giữ; các nhắc việc của bể sẽ bị xoá.`" :busy="busy" :error="deleteError" @close="deleting = null" @confirm="remove" />
+    <ConfirmDialog :open="!!deleting" :title="`Xoá bể “${deleting?.name ?? ''}”?`" confirm-label="Xoá bể" message="Nhật ký chăm sóc và các nhắc việc của bể này sẽ bị xoá theo, không lấy lại được. Số đo cũ của thiết bị vẫn được giữ." :busy="busy" :error="deleteError" @close="deleting = null" @confirm="remove" />
   </section>
 </template>

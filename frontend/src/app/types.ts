@@ -19,6 +19,6 @@ export interface Tank {
 export type Repeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'
 export interface Reminder {
   id: number; title: string; note: string | null; tank_id: number | null; tank_name: string | null
-  repeat: Repeat; due_date: string; done_at: string | null; last_done_at: string | null
+  repeat: Repeat; due_date: string; repeat_day?: number | null; done_at: string | null; last_done_at: string | null
 }
 export interface TankAlert extends AlertRecord { tank_name: string }

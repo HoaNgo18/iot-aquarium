@@ -121,6 +121,8 @@ export function useRealtime(deviceId: Ref<string>, sync: () => Promise<void>) {
         window.dispatchEvent(new Event('aquasense:unauthorized'))
         return
       }
+      // 4404: the tank was removed from this account. Trying again cannot help.
+      if (event.code === 4404) { state.value = 'offline'; return }
       scheduleReconnect()
     }
   }

@@ -1,8 +1,8 @@
 import { snapshot, request as apiRequest, metricStatus } from './api.js';
 import { sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
 import { mountSettingsDrawer } from './settings-drawer.js';
-import { chartTimeline, clarityScale, paddedRange, timeTicks } from './chart-layout.js';
-import { lastKnownReading, readingState, phReading, metricCardStatus } from './reading-state.js';
+import { chartTimeline, clarityScale, labelledPoints, niceScale, paddedRange, timeTicks } from './chart-layout.js';
+import { lastKnownReading, readingState, phReading, metricCardStatus, METRIC_CARD_STATUSES } from './reading-state.js';
 import { alertSections } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
 
@@ -13,13 +13,13 @@ const request = (id, suffix, options = {}) => apiRequest(id, suffix, { ...option
 const listeners = [];
 const listen = (target, type, handler) => { target.addEventListener(type, handler); listeners.push(() => target.removeEventListener(type, handler)); };
 const METRICS = {
-  clarity: { label: 'Độ trong tương đối · chưa hiệu chuẩn NTU', unit: '%', color: '#4fa8ff', decimals: 1 },
-  temperature: { label: 'Nhiệt độ', unit: '°C', color: '#4fa8ff', decimals: 1 },
-  ph: { label: 'Độ pH', unit: '', color: '#b488ff', decimals: 1 },
-  phVoltage: { label: 'pH · điện áp GPIO34 · chưa hiệu chuẩn', unit: 'mV', color: '#b488ff', decimals: 0 },
-  turbidity: { label: 'Độ trong · dữ liệu cũ', unit: '%', color: '#f0b85c', decimals: 0 },
-  turbidityVoltage: { label: 'Độ trong · điện áp GPIO35', unit: 'mV', color: '#4fa8ff', decimals: 0 },
-  turbidityChange: { label: 'Độ trong · mức giảm tín hiệu', unit: '%', color: '#4fa8ff', decimals: 1 },
+  clarity: { name: 'Độ trong', label: 'Độ trong tương đối · chưa hiệu chuẩn NTU', unit: '%', get color() { return cssVar('--turbidity'); }, decimals: 1 },
+  temperature: { name: 'Nhiệt độ', label: 'Nhiệt độ', unit: '°C', get color() { return cssVar('--temperature'); }, decimals: 1 },
+  ph: { name: 'Độ pH', label: 'Độ pH', unit: '', get color() { return cssVar('--ph'); }, decimals: 1 },
+  phVoltage: { name: 'Điện áp pH', label: 'pH · điện áp GPIO34 · chưa hiệu chuẩn', unit: 'mV', get color() { return cssVar('--ph'); }, decimals: 0 },
+  turbidity: { name: 'Độ trong', label: 'Độ trong · dữ liệu cũ', unit: '%', get color() { return cssVar('--turbidity'); }, decimals: 0 },
+  turbidityVoltage: { name: 'Điện áp độ trong', label: 'Độ trong · điện áp GPIO35', unit: 'mV', get color() { return cssVar('--turbidity'); }, decimals: 0 },
+  turbidityChange: { name: 'Mức giảm tín hiệu', label: 'Độ trong · mức giảm tín hiệu', unit: '%', get color() { return cssVar('--turbidity'); }, decimals: 1 },
 };
 
 const DEFAULT_THRESHOLDS = {
@@ -47,8 +47,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 function age(timestamp) {
   if (!timestamp) return 'Chưa có dữ liệu';
   const seconds = Math.floor((Date.now() - new Date(timestamp).getTime()) / 1000);
-  if (seconds < -30) return 'Giờ mẫu ở tương lai';
-  return seconds < 60 ? `${Math.max(0, seconds)} giây trước` : seconds < 3600 ? `${Math.floor(seconds / 60)} phút trước` : `${Math.floor(seconds / 3600)} giờ trước`;
+  return seconds < 10 ? 'vừa xong' : seconds < 60 ? `${seconds} giây trước` : seconds < 3600 ? `${Math.floor(seconds / 60)} phút trước` : `${Math.floor(seconds / 3600)} giờ trước`;
 }
 
 const dashboardRoot = root;
@@ -83,23 +82,29 @@ function statusLabel(status) {
   }[status];
 }
 
+const clarityText = row => row.clarity > CLARITY_DISPLAY_MAX_PCT ? 'Ngoài dải đo' : { clear: 'Trong', slight: 'Hơi đục', cloudy: 'Đục' }[row.clarityState] ?? 'Chưa hiệu chuẩn';
+
 function currentData() {
   return state.data.filter(row => row.time >= Date.now() - state.range * 60000).slice(-500);
 }
+
+const isFresh = () => state.latest && Date.now() - state.latest.time < 60000;
 
 function updateHeader() {
   const profile = profileForDevice();
   const pill = $('#connection-pill');
   pill.classList.toggle('is-offline', !profile.online);
   const health = sensorSummary(state.latest, profile.online);
-  pill.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${state.error ? 'Không kết nối được máy chủ' : profile.online ? 'Thiết bị online' : 'Thiết bị mất kết nối'} · cập nhật ${age(state.device?.last_seen_at)}</span>`;
+  pill.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${state.error ? 'Không kết nối được máy chủ' : !state.device ? 'Đang tải' : isFresh() ? `Đang đo · ${age(state.latest.time)}` : state.latest ? `Chưa có số đo mới · lần cuối ${age(state.latest.time)}` : 'Chưa có số đo nào'}</span>`;
+  pill.classList.toggle('is-stale', !state.error && !isFresh());
   $('#sensor-health').textContent = `${health.label}. ${health.detail}`;
   $('#rssi-value').textContent = profile.rssi == null ? 'Chưa nhận được tín hiệu' : `${profile.rssi} dBm`;
-  $('#refresh-button').hidden = profile.online;
+  $('#refresh-button').hidden = profile.online && !state.error;
   const count = getActiveAlerts().length;
-  $('#alerts-toggle').textContent = count ? `⚠ ${count} cảnh báo` : 'Cảnh báo';
+  $('#alerts-toggle span').textContent = count ? `${count} cảnh báo` : 'Cảnh báo';
+  $('#alerts-toggle svg').toggleAttribute('hidden', !count);
   $('#alerts-toggle').classList.toggle('has-alerts', count > 0);
-  if (!profile.online) $('.status-dot', pill).style.background = 'var(--neutral)';
+  if (!profile.online || !isFresh()) $('.status-dot', pill).style.background = 'var(--neutral)';
   updateOffline(profile);
 }
 
@@ -161,8 +166,8 @@ function updateKpis() {
     const status = metricCardStatus({ readingKind: freshSample ? 'live' : display.kind, sensorHealthy, calibrated, thresholdStatus });
     card.dataset.status = status.tone;
     card.dataset.readingState = display.kind;
-    card.classList.toggle('is-stale', status.label === 'Mất kết nối');
-    card.classList.toggle('is-uncalibrated', status.label === 'Chưa hiệu chỉnh');
+    card.classList.toggle('is-stale', status === METRIC_CARD_STATUSES.offline);
+    card.classList.toggle('is-uncalibrated', status === METRIC_CARD_STATUSES.uncalibrated);
     const badge = $('.status-badge', card);
     badge.className = `status-badge status-badge--${status.tone}`;
     badge.textContent = status.label;
@@ -171,16 +176,16 @@ function updateKpis() {
     const reason = $('[data-missing-reason]', card);
     if (reason) reason.hidden = true;
     const updateTime = row?.time ? vnTime(row.time) : null;
-    if (status.label === 'Mất kết nối') trend.textContent = updateTime ? `Giá trị cuối · cập nhật ${updateTime}` : 'Chưa nhận được dữ liệu';
+    if (status === METRIC_CARD_STATUSES.offline) trend.textContent = updateTime ? `Giá trị cuối · cập nhật ${updateTime}` : 'Chưa nhận được dữ liệu';
     else if (status.label === 'Lỗi cảm biến') trend.textContent = `Không nhận được số đo hợp lệ${state.latest?.time ? ` · cập nhật ${vnTime(state.latest.time)}` : ''}`;
-    else if (status.label === 'Chưa hiệu chỉnh') trend.textContent = metric === 'clarity' ? 'Chưa hiệu chỉnh ·' : `Chưa có số pH${updateTime ? ` · cập nhật ${updateTime}` : ''}`;
+    else if (status === METRIC_CARD_STATUSES.uncalibrated) trend.textContent = metric === 'clarity' ? 'Chưa hiệu chuẩn ·' : `Chưa có số pH${updateTime ? ` · cập nhật ${updateTime}` : ''}`;
     else if (metric === 'temperature') {
       const { tempMin, tempMax } = getThresholds();
       trend.textContent = `${value < tempMin || value > tempMax ? 'Ngoài' : 'Trong'} khoảng ${number(tempMin)}–${number(tempMax)} °C · cập nhật ${updateTime}`;
     } else if (metric === 'ph') {
       const { phMin, phMax } = getThresholds();
       trend.textContent = `${value < phMin || value > phMax ? 'Ngoài' : 'Trong'} khoảng ${number(phMin)}–${number(phMax)} · cập nhật ${updateTime}`;
-    } else trend.textContent = `cập nhật ${updateTime}`;
+    } else trend.textContent = `Cập nhật ${updateTime}`;
 
     const usual = ['Bình thường', 'Cần chú ý'].includes(status.label) ? state.usual?.metrics[metric] : '';
     $('[data-usual]', card).hidden = !usual; $('[data-usual]', card).textContent = usual ?? '';
@@ -224,97 +229,70 @@ class HistoryChart {
   }
 
   getScale(data, metric) {
-    const threshold = getMetricThreshold(metric); const values = data.map((item) => item[metric]).filter(Number.isFinite);
+    const values = data.map((item) => item[metric]).filter(Number.isFinite);
     if (metric === 'clarity') return clarityScale(values, state.previewConfig ?? state.clarityConfig ?? { cloudy_below_pct: 70, clear_min_pct: 90 });
     if (metric === 'phVoltage' || metric === 'turbidityVoltage' || metric === 'turbidityChange') {
-      const low = values.length ? Math.min(...values) : 150;
-      const high = values.length ? Math.max(...values) : 300;
-      const padding = Math.max(10, (high - low) * .16);
-      return { min: metric !== 'turbidityChange' ? Math.max(0, low - padding) : low - padding, max: high + padding };
+      const low = Math.min(...values), high = Math.max(...values), padding = Math.max(10, (high - low) * .16);
+      return niceScale(metric === 'turbidityChange' ? low - padding : Math.max(0, low - padding), high + padding);
     }
+    const threshold = getMetricThreshold(metric);
     const anchors = metric === 'turbidity' ? [threshold.max, threshold.danger] : [threshold.min, threshold.max];
-    const rawMin = Math.min(...values, ...anchors); const rawMax = Math.max(...values, ...anchors); const padding = Math.max((rawMax - rawMin) * .16, metric === 'ph' ? .25 : 1);
-    return paddedRange(rawMin, rawMax, padding, metric === 'temperature' ? -Infinity : 0, metric === 'ph' ? 14 : Infinity);
+    const min = Math.min(...values, ...anchors), max = Math.max(...values, ...anchors), padding = Math.max((max - min) * .08, metric === 'ph' ? .2 : .5);
+    const range = paddedRange(min, max, padding, metric === 'temperature' ? -Infinity : 0, metric === 'ph' ? 14 : Infinity);
+    return niceScale(range.min, range.max);
   }
 
-  /** Named areas of the chart, from the limits this tank uses now. */
-  zones(metric, scale) {
+  /** Coloured areas behind the line, from the limits this tank uses now. Each one is explained in the legend. */
+  zones(metric) {
     if (metric === 'clarity') {
       const rules = state.previewConfig ?? state.clarityConfig;
-      return !rules ? [] : [{ label: 'Ngoài dải đo', low: CLARITY_DISPLAY_MAX_PCT, high: scale.max },
-        { label: 'Trong', low: rules.clear_min_pct, high: Math.min(scale.max, CLARITY_DISPLAY_MAX_PCT) },
-        { label: 'Hơi đục', low: rules.cloudy_below_pct, high: rules.clear_min_pct }, { label: 'Đục', low: scale.min, high: rules.cloudy_below_pct }];
+      if (!rules) return [];
+      const { clear_min_pct: clear, cloudy_below_pct: cloudy } = rules;
+      return [{ label: `Trong: từ ${clear}%`, low: clear, high: CLARITY_DISPLAY_MAX_PCT, color: 'rgba(68,190,128,.11)' },
+        { label: `Hơi đục: ${cloudy}–${clear}%`, low: cloudy, high: clear, color: 'rgba(240,200,92,.11)' },
+        { label: `Đục: dưới ${cloudy}%`, low: -Infinity, high: cloudy, color: 'rgba(255,107,114,.11)' },
+        { label: 'Ngoài dải đo', low: CLARITY_DISPLAY_MAX_PCT, high: Infinity, color: 'rgba(160,176,191,.16)' }];
     }
     if (!['temperature', 'ph'].includes(metric)) return [];
-    const { min, max } = getMetricThreshold(metric);
-    return [{ label: 'Trong ngưỡng', low: min, high: max }];
+    const { min, max } = getMetricThreshold(metric), text = value => String(value).replace('.', ',');
+    return [{ label: `Khoảng an toàn: ${text(min)}–${text(max)}${metric === 'temperature' ? ' °C' : ''}`, low: min, high: max, color: 'rgba(79,150,255,.12)' }];
   }
 
   draw() {
-    const metric = state.metric;
-    const timeline = chartTimeline(currentData(), metric, Math.max(300000, state.range * 60000 / 480 * 3), Date.now());
+    const metric = state.metric, config = METRICS[metric];
+    // One limit for the line and the grey areas, so samples sent late (one a minute) still make a line.
+    const gapLimit = Math.max(300000, state.range * 60000 / 480 * 3);
+    const timeline = chartTimeline(currentData(), metric, gapLimit, Date.now());
     const data = timeline.data; const { width, height } = this.dimensions(); const ctx = this.ctx;
     const gaps = [...(timeline.tail ? [timeline.tail] : []), ...timeline.gaps];
-    const showGaps = list => {
-    $('#chart-gaps').hidden = !list.length;
-    $('#chart-gaps').textContent = list.slice(0, 2).map(gap => `Không có dữ liệu ${vnTime(gap.from)}–${gap === timeline.tail ? 'hiện tại' : vnTime(gap.to)}`).join(' · ') + (list.length > 2 ? ` · và ${list.length - 2} khoảng khác` : '');
-    };
-    showGaps(gaps);
-    ctx.clearRect(0, 0, width, height); this.geometry = null; if (!data.length) return;
-    const pad = { left: 50, right: 18, top: 18, bottom: 34 }; const plotW = width - pad.left - pad.right; const plotH = height - pad.top - pad.bottom;
-    const scale = this.getScale(data, metric); const threshold = getMetricThreshold(metric); const config = METRICS[metric];
+    ctx.clearRect(0, 0, width, height); this.geometry = null; $('#chart-legend').hidden = !data.length; if (!data.length) return;
+    const pad = { left: 50, right: 24, top: 22, bottom: 34 }; const plotW = width - pad.left - pad.right; const plotH = height - pad.top - pad.bottom;
+    const scale = this.getScale(data, metric), bottom = pad.top + plotH;
     const x = (i) => pad.left + (data.length === 1 && !timeline.tail ? .5 : timeline.positions[i] / timeline.span) * plotW;
     const y = (value) => pad.top + (1 - (value - scale.min) / (scale.max - scale.min)) * plotH;
-
-    if (metric === 'clarity' && (state.previewConfig ?? state.clarityConfig)) {
-      const { clear_min_pct: clear, cloudy_below_pct: cloudy } = state.previewConfig ?? state.clarityConfig;
-      [[clear, Math.min(scale.max, CLARITY_DISPLAY_MAX_PCT), 'rgba(68,190,128,.22)'], [cloudy, clear, 'rgba(240,184,92,.22)'], [scale.min, cloudy, 'rgba(255,107,114,.20)']].forEach(([low, high, color]) => {
-        ctx.fillStyle = color; ctx.fillRect(pad.left, y(Math.min(scale.max, high)), plotW, y(Math.max(scale.min, low)) - y(Math.min(scale.max, high)));
-      });
-      if (scale.max > CLARITY_DISPLAY_MAX_PCT) {
-        ctx.fillStyle = 'rgba(160,176,191,.16)';
-        ctx.fillRect(pad.left, pad.top, plotW, y(CLARITY_DISPLAY_MAX_PCT) - pad.top);
-      }
-      state.baselines.forEach(event => {
-        const stamp = new Date(event.created_at);
-        if (stamp < data[0].time || stamp > data.at(-1).time) return;
-        const px = pad.left + timeline.position(stamp) / timeline.span * plotW;
-        ctx.strokeStyle = '#8fa7b0'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + plotH); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = cssVar('--chart-axis'); ctx.font = `12px ${getComputedStyle(this.canvas).fontFamily}`; ctx.fillText(event.water_changed ? 'Thay nước / đặt mốc' : 'Đặt mốc', Math.min(px + 3, width - 150), pad.top + 12);
-      });
-    }
-    if (!['clarity', 'phVoltage', 'turbidityVoltage', 'turbidityChange'].includes(metric)) {
-    const safeTop = clamp(y(threshold.max), pad.top, pad.top + plotH); const safeBottom = clamp(y(threshold.min), pad.top, pad.top + plotH);
-    ctx.fillStyle = 'rgba(96,165,250,.065)'; ctx.fillRect(pad.left, safeTop, plotW, safeBottom - safeTop);
-    ctx.fillStyle = 'rgba(255,107,114,.035)'; ctx.fillRect(pad.left, pad.top, plotW, Math.max(0, safeTop - pad.top));
-    if (metric !== 'turbidity') ctx.fillRect(pad.left, safeBottom, plotW, pad.top + plotH - safeBottom);
-    if (metric === 'turbidity' && threshold.danger < scale.max) { ctx.fillStyle = 'rgba(255,107,114,.06)'; ctx.fillRect(pad.left, pad.top, plotW, y(threshold.danger) - pad.top); }
-    }
-
     const timeX = (time) => pad.left + timeline.position(time) / timeline.span * plotW;
-    ctx.fillStyle = '#8292a43b';
-    gaps.forEach(gap => ctx.fillRect(timeX(gap.from), pad.top, timeX(gap.to) - timeX(gap.from), plotH));
-    // Names sit on the chart itself, so there is no separate legend to decode.
-    const font = getComputedStyle(this.canvas).fontFamily;
-    ctx.font = `13px ${font}`; ctx.textBaseline = 'middle'; ctx.fillStyle = cssVar('--text-secondary'); ctx.textAlign = 'center';
-    const unnamed = gaps.filter(gap => {
-      const text = gap === timeline.tail && !profileForDevice().online ? 'Mất kết nối' : 'Không có số đo';
-      if (timeX(gap.to) - timeX(gap.from) < ctx.measureText(text).width + 16) return true;
-      ctx.fillText(text, (timeX(gap.from) + timeX(gap.to)) / 2, pad.top + plotH / 2);
-      return false;
-    });
-    showGaps(unnamed);
-    this.zones(metric, scale).forEach(({ label, low, high }) => {
-      const top = clamp(y(high), pad.top, pad.top + plotH), bottom = clamp(y(low), pad.top, pad.top + plotH);
-      if (bottom - top < 20) return;
-      ctx.textAlign = 'left'; ctx.fillText(label, pad.left + 10, top + 12);
-    });
-    for (const value of scale.ticks ?? Array.from({ length: 5 }, (_, i) => scale.max - i * (scale.max - scale.min) / 4)) {
-      const py = y(value);
-      ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(width - pad.right, py); ctx.strokeStyle = 'rgba(49,87,100,.24)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = cssVar('--chart-axis'); ctx.textAlign = 'right'; ctx.fillText(value.toFixed(metric === 'ph' ? 1 : 0), pad.left - 9, py);
+    const font = getComputedStyle(this.canvas).fontFamily, ink = cssVar('--chart-axis'), surface = cssVar('--surface'), grid = cssVar('--border');
+    const legend = [{ kind: 'line', color: config.color, label: `${config.name}${config.unit && ` (${config.unit})`}` }];
+
+    for (const zone of this.zones(metric)) {
+      const top = clamp(y(zone.high), pad.top, bottom), end = clamp(y(zone.low), pad.top, bottom);
+      if (end - top < 1) continue;
+      ctx.fillStyle = zone.color; ctx.fillRect(pad.left, top, plotW, end - top);
+      legend.push({ kind: 'area', ...zone });
     }
-    ctx.fillStyle = cssVar('--chart-axis'); ctx.textAlign = 'center';
+    if (gaps.length) {
+      ctx.fillStyle = '#8292a43b';
+      gaps.forEach(gap => ctx.fillRect(timeX(gap.from), pad.top, timeX(gap.to) - timeX(gap.from), plotH));
+      legend.push({ kind: 'area', color: '#8292a470', label: 'Không có số đo' });
+    }
+
+    ctx.font = `13px ${font}`; ctx.textBaseline = 'middle'; ctx.lineWidth = 1; ctx.textAlign = 'right';
+    const digits = Math.max(...scale.ticks.map(value => String(value).split('.')[1]?.length ?? 0));
+    for (const value of scale.ticks) {
+      ctx.beginPath(); ctx.moveTo(pad.left, y(value)); ctx.lineTo(width - pad.right, y(value)); ctx.strokeStyle = grid; ctx.stroke();
+      ctx.fillStyle = ink; ctx.fillText(value.toFixed(digits).replace('.', ','), pad.left - 9, y(value));
+    }
+    ctx.textAlign = 'center';
     const lastTickX = width - pad.right - (timeline.tail ? 85 : 18);
     const ticks = timeTicks(timeline.start, timeline.span, width < 600 ? 4 : 8);
     for (const { time, isDay } of ticks) {
@@ -323,40 +301,49 @@ class HistoryChart {
     }
     if (!ticks.length) ctx.fillText(vnTime(data[0].time, true), Math.max(x(0), pad.left + 18), height - 13);
     if (timeline.tail) { ctx.textAlign = 'right'; ctx.fillText('Hiện tại', width - pad.right, height - 13); }
-
-    const unit = metric === 'temperature' ? ' °C' : '';
-    const lines = (['clarity', 'phVoltage', 'turbidityVoltage', 'turbidityChange'].includes(metric)) ? [] : metric === 'turbidity'
-      ? [{ value: threshold.max, label: `Cảnh báo ${threshold.max}%`, color: '#f6b94d' }, { value: threshold.danger, label: `Nguy hiểm ${threshold.danger}%`, color: '#ff6b72' }]
-      : [{ value: threshold.min, label: `Tối thiểu ${threshold.min}${unit}`, color: '#f6b94d' }, { value: threshold.max, label: `Tối đa ${threshold.max}${unit}`, color: '#f6b94d' }];
-    lines.forEach((line) => {
-      const py = y(line.value); ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(width - pad.right, py); ctx.strokeStyle = line.color; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+    if (metric === 'clarity') state.baselines.forEach(event => {
+      const stamp = new Date(event.created_at);
+      if (stamp < data[0].time || stamp > data.at(-1).time) return;
+      const px = timeX(stamp), text = event.water_changed ? 'Thay nước' : 'Đặt mốc nước sạch';
+      ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, bottom); ctx.strokeStyle = cssVar('--text-muted'); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillStyle = ink; ctx.fillText(text, Math.min(px + 6, width - pad.right - ctx.measureText(text).width), bottom - 12);
     });
 
-    let connected = false;
-    ctx.beginPath(); data.forEach((item, index) => {
-      if (!Number.isFinite(item[metric])) { connected = false; return; }
-      if (index && (item.time - data[index - 1].time > Math.max(60000, state.range * 60000 / 480 * 2) || metric === 'clarity' && item.clarityBaselineAt !== data[index - 1].clarityBaselineAt)) connected = false;
+    ctx.beginPath();
+    data.forEach((item, index) => {
+      const connected = index && item.time - data[index - 1].time <= gapLimit
+        && (metric !== 'clarity' || item.clarityBaselineAt === data[index - 1].clarityBaselineAt);
       if (connected) ctx.lineTo(x(index), y(item[metric])); else ctx.moveTo(x(index), y(item[metric]));
-      connected = true;
-    }); ctx.strokeStyle = config.color; ctx.lineWidth = 1.75; ctx.stroke();
-    if (metric === 'clarity') data.forEach((item, index) => {
-      if (!Number.isFinite(item.clarity)) return;
-      ctx.beginPath(); ctx.arc(x(index), y(item.clarity), 1.5, 0, Math.PI * 2); ctx.fillStyle = item.clarity > CLARITY_DISPLAY_MAX_PCT ? '#aebdcb' : config.color; ctx.fill();
     });
+    ctx.strokeStyle = config.color; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
 
-    data.forEach((item, index) => { if (evaluateMetric(metric, item[metric]) === 'danger') { ctx.beginPath(); ctx.arc(x(index), y(item[metric]), 3, 0, Math.PI * 2); ctx.fillStyle = '#ff6b72'; ctx.fill(); } });
-    // Over the measured line, so the limit stays readable where they meet.
-    ctx.textBaseline = 'middle';
-    lines.forEach((line) => {
-      const py = y(line.value);
-      const labelWidth = ctx.measureText(line.label).width + 12; ctx.fillStyle = cssVar('--chart-label-bg'); ctx.fillRect(width - pad.right - labelWidth, py - 8, labelWidth, 15); ctx.fillStyle = line.color; ctx.textAlign = 'right'; ctx.fillText(line.label, width - pad.right - 5, py);
+    // A few dots carry their value, so the chart can be read without hovering.
+    ctx.font = `600 13px ${font}`; ctx.textAlign = 'center';
+    let outside = false;
+    const labels = labelledPoints(data.map((item, i) => ({ x: x(i), value: item[metric] })), ticks.map(({ time }) => timeX(time)), 64).map(({ index, below }) => {
+      const value = data[index][metric], danger = ['temperature', 'ph'].includes(metric) && !(value >= getMetricThreshold(metric).min && value <= getMetricThreshold(metric).max), px = x(index), py = y(value);
+      if (danger) outside = true;
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fillStyle = danger ? cssVar('--danger') : config.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+      const text = value.toFixed(config.decimals).replace('.', ','), half = ctx.measureText(text).width / 2;
+      const under = (below || py - 24 < 4) && py + 24 < bottom;
+      return { text, x: clamp(px, pad.left + half + 2, width - half - 2), y: py + (under ? 16 : -16) };
     });
+    ctx.lineWidth = 4; ctx.strokeStyle = surface; ctx.fillStyle = cssVar('--text');
+    labels.forEach(label => { ctx.strokeText(label.text, label.x, label.y); ctx.fillText(label.text, label.x, label.y); });
+    if (outside) legend.push({ kind: 'dot', color: cssVar('--danger'), label: 'Ngoài khoảng an toàn' });
+    this.showLegend(legend);
+
     if (this.hoverIndex != null && Number.isFinite(data[this.hoverIndex]?.[metric])) {
-      const item = data[this.hoverIndex]; const px = x(this.hoverIndex); const py = y(item[metric]);
-      ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + plotH); ctx.strokeStyle = 'rgba(181,200,207,.45)'; ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fillStyle = cssVar('--chart-point-bg'); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = config.color; ctx.stroke();
+      const px = x(this.hoverIndex), py = y(data[this.hoverIndex][metric]);
+      ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, bottom); ctx.strokeStyle = cssVar('--text-muted'); ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = cssVar('--chart-point-bg'); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = config.color; ctx.stroke();
     }
     this.geometry = { data, pad, plotW, plotH, x, y, tailStart: timeline.tail ? x(data.length - 1) : null };
+  }
+
+  showLegend(items) {
+    const html = items.map(({ kind, color, label }) => `<li><i class="is-${kind}" style="background:${color}"></i>${label}</li>`).join('');
+    if (html !== this.legendHtml) { this.legendHtml = html; $('#chart-legend').innerHTML = html; }
   }
 
   onPointer(event) {
@@ -365,7 +352,7 @@ class HistoryChart {
     if (this.geometry.tailStart !== null && localX > this.geometry.tailStart) { this.hoverIndex = null; $('#chart-tooltip').setAttribute('aria-hidden', 'true'); this.draw(); return; }
     this.hoverIndex = data.reduce((best, item, index) => Math.abs(x(index) - localX) < Math.abs(x(best) - localX) ? index : best, 0);
     const item = data[this.hoverIndex]; const metric = state.metric; const config = METRICS[metric]; const status = evaluateMetric(metric, item[metric]); const tooltip = $('#chart-tooltip');
-    tooltip.innerHTML = `${vnTime(item.time, true)}<strong>${item[metric] == null ? '--' : item[metric].toFixed(config.decimals).replace('.', ',')} ${config.unit}</strong>${statusLabel(status).replace(/[✓△!—]\s*/, '')}`;
+    tooltip.innerHTML = `${vnTime(item.time, true)}<strong>${item[metric] == null ? '--' : item[metric].toFixed(config.decimals).replace('.', ',')} ${config.unit}</strong>${metric === 'clarity' ? clarityText(item) : statusLabel(status).replace(/[✓△!—]\s*/, '')}`;
     tooltip.style.left = `${clamp(x(this.hoverIndex), 8, rect.width - 175)}px`; tooltip.style.top = `${clamp(item[metric] == null ? 50 : y(item[metric]), 42, rect.height - 42)}px`; tooltip.setAttribute('aria-hidden', 'false'); this.draw();
   }
 }
@@ -375,13 +362,16 @@ const chart = new HistoryChart($('#history-chart'));
 function updateChart() {
   const options = [...$('#metric-select').options];
   options.forEach(option => { option.disabled = !currentData().some(row => Number.isFinite(row[option.value])); });
+  // Raw voltages mean nothing to a fish keeper: offered only when the device sends nothing else.
+  const raw = options.filter(option => option.value.endsWith('Voltage')), hasReadings = options.some(option => !raw.includes(option) && !option.disabled);
+  raw.forEach(option => { option.disabled ||= hasReadings; option.hidden = option.disabled; });
   if (options.find(option => option.value === state.metric)?.disabled && options.some(option => !option.disabled)) state.metric = options.find(option => !option.disabled).value;
   $('#metric-select').value = state.metric;
   chart.hoverIndex = null; $('#chart-tooltip').setAttribute('aria-hidden', 'true');
   const config = METRICS[state.metric]; const data = currentData(); const chartState = $('#chart-state');
   $('#settings-preview-note').hidden = !state.previewConfig;
   $('#history-chart').setAttribute('aria-label', `Biểu đồ lịch sử ${config.label.toLowerCase()} trong ${state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} qua`);
-  $('#chart-summary').textContent = data.length ? `${data.filter(row => Number.isFinite(row[state.metric])).length} điểm · ${state.range === 10080 ? '7 ngày' : state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} · Giờ Việt Nam${state.metric === 'clarity' ? ' · 100% là trong bằng mốc nước sạch' : ''}` : 'Không có mẫu trong khoảng đã chọn';
+  $('#chart-summary').textContent = state.metric === 'clarity' && data.length ? '100% là trong bằng mốc nước sạch bạn đã đặt.' : ''; $('#chart-summary').hidden = !$('#chart-summary').textContent;
   if (state.loading && !state.data.length) { chartState.hidden = false; chartState.className = 'chart-state loading'; chartState.innerHTML = '<span class="sr-only">Đang tải dữ liệu</span>'; }
   else if (state.error) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.textContent = state.error; }
   else if (!data.some(row => Number.isFinite(row[state.metric]))) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.innerHTML = '<div><div class="chart-state__icon">∿</div><strong>Chưa có dữ liệu</strong><p>Thiết bị chưa gửi mẫu đo hợp lệ trong khoảng thời gian này.</p></div>'; }
@@ -409,7 +399,9 @@ function showToast(title, message, type = 'success') {
 
 function renderAll() { updateHeader(); updateKpis(); updateChart(); renderAlerts(); }
 
-let refreshController;
+let refreshController, failures = 0, metricChosen = false;
+// The chart opens on what has a problem now.
+const alertMetric = () => getActiveAlerts().map(row => ['temperature', 'ph', 'clarity'].find(key => row.alert_type.endsWith(key))).find(Boolean);
 async function refreshData(quiet = false) {
   if (state.saving || quiet && state.loading) return;
   refreshController?.abort();
@@ -422,11 +414,13 @@ async function refreshData(quiet = false) {
     if (controller.signal.aborted || deviceId !== state.deviceId) return;
     state.device = result.device; state.latest = result.latest; state.lastValid = result.lastValid; state.data = result.history; state.clarityHistory = result.clarityHistory; state.alerts = result.alerts; state.baselines = result.baselines;
     state.thresholdsByDevice[deviceId] = result.thresholds; state.clarityConfig = result.clarityConfig; state.error = ''; state.lastUpdatedAt = new Date();
-    state.settings = result.settings;
+    state.settings = result.settings; failures = 0;
+    if (!metricChosen) { state.metric = alertMetric() ?? 'temperature'; metricChosen = true; }
     settingsDrawer.accept(result.settings, deviceId);
   } catch (error) {
     if (controller.signal.aborted) return;
-    state.error = error.message || 'Không tải được dữ liệu. Nhấn Làm mới để thử lại.';
+    // One lost request must not replace good numbers with an error page.
+    if (++failures >= 3 || !state.device || !quiet) state.error = error.message || 'Không tải được dữ liệu. Nhấn Làm mới để thử lại.';
   } finally {
     if (refreshController === controller) { state.loading = false; button.classList.remove('is-loading'); button.disabled = false; renderAll(); }
   }
@@ -442,7 +436,6 @@ listen($('#refresh-button'), 'click', () => refreshData());
 listen($('#connection-pill'), 'click', () => $('#device-info').showModal());
 listen($('#alerts-toggle'), 'click', () => { renderAlerts(); $('#all-alerts').showModal(); $('#all-alerts-content').scrollTop = 0; });
 listen($('#all-alerts'), 'click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
-listen($('#chart-settings'), 'click', () => $('#open-settings').click());
 const openBaselineConfirmation = () => {
   const confirmation = $('#clarity-confirm');
   // Keep the confirmation inside the active modal so its controls stay accessible.
@@ -481,7 +474,7 @@ listen($('#clarity-save'), 'click', async () => {
     $('#device-select').disabled = state.saving; settingsDrawer.accept(state.settings, state.deviceId); updateKpis();
   }
 });
-listen($('#metric-select'), 'change', (event) => { state.metric = event.target.value; updateChart(); });
+listen($('#metric-select'), 'change', (event) => { metricChosen = true; state.metric = event.target.value; updateChart(); });
 $$('[data-range]').forEach((button) => listen(button, 'click', () => {
   $$('[data-range]').forEach((item) => { const active = item === button; item.classList.toggle('is-active', active); item.setAttribute('aria-pressed', String(active)); });
   state.range = Number(button.dataset.range); updateChart(); refreshData();
@@ -570,7 +563,7 @@ const pollTimer = setInterval(() => { if (!document.hidden && realtimeLabel() !=
 let lastChartClock = Date.now();
 const ageTimer = setInterval(() => { updateHeader(); updateKpis(); if (Date.now() - lastChartClock >= 30000) { chart.draw(); lastChartClock = Date.now(); } }, 1000);
 
-return { refresh: () => refreshData(true), setUsual(notes) {
+return { refresh: () => refreshData(true), dirty: () => settingsDrawer.dirty(), setUsual(notes) {
   state.usual = notes; updateKpis();
   $('#rhythm-note').hidden = !notes.learning; $('#rhythm-note').textContent = notes.learning;
 }, dispose() {

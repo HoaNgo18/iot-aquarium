@@ -18,18 +18,21 @@ export const METRICS: { key: MetricKey; name: string; field: string; unit: strin
   { key: 'ph', name: 'pH', field: 'ph', unit: '', decimals: 2, color: 'var(--ph)' },
   { key: 'clarity', name: 'Độ trong', field: 'clarity_pct', unit: '%', decimals: 0, color: 'var(--turbidity)' },
 ]
-/** The tank page and Overview only mention the analysis when there is something to act on. */
+/** Units by telemetry column, with the space that belongs before them. */
+export const FIELD_UNITS: Record<string, { unit: string; decimals: number }> = Object.fromEntries(METRICS.map(({ field, unit, decimals }) => [field, { unit: unit === '%' ? '%' : unit && ` ${unit}`, decimals }]))
+/** Overview only mentions the analysis when there is something to act on. */
 export const needsAttention = (item?: Insights | null): item is Insights => item?.level === 'watch' || item?.level === 'act'
 
 export interface UsualNotes { metrics: Partial<Record<MetricKey, string>>; learning: string }
 /** One short line per metric card, or a single line while the tank is still being learned. */
-export function usualNotes(item?: Insights | null): UsualNotes {
+export function usualNotes(item?: Insights | null, tellProblem = false): UsualNotes {
   const notes: UsualNotes = { metrics: {}, learning: '' }, known = METRICS.flatMap(metric => {
     const usual = item?.metrics[metric.key].usual
     return usual ? [{ ...metric, usual }] : []
   })
   for (const { key, unit, decimals, usual } of known) if (usual.ready && usual.expected != null)
     notes.metrics[key] = `Thường lệ giờ này ${numberText(usual.expected, decimals)}${unit === '%' ? '%' : unit && ` ${unit}`}`
+  if (tellProblem && needsAttention(item) && item.focus && !item.alert_id) notes.metrics[item.focus] = item.headline
   if (known.length && !known.some(({ usual }) => usual.ready)) {
     const best = known.reduce((a, b) => b.usual.days > a.usual.days ? b : a).usual
     notes.learning = `Đang học nhịp riêng của bể: ${best.days}/${best.days_needed} ngày có đủ số đo.`

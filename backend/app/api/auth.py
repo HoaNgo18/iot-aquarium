@@ -167,6 +167,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
     if token := request.cookies.get(BROWSER_COOKIE):
         remove_browser(db, token)
         db.commit()
+    request.app.state.realtime_hub.end_session(request.cookies.get(SESSION_COOKIE), 4401)
     response.delete_cookie(BROWSER_COOKIE, path="/api/v1")
     response.status_code = 204
     response.delete_cookie(SESSION_COOKIE, path="/")
@@ -203,13 +204,15 @@ def delete_avatar(user: User = Depends(current_user), db: Session = Depends(get_
 
 
 @router.post("/password", response_model=UserResponse)
-def change_password(body: PasswordChange, response: Response, user: User = Depends(current_user),
+def change_password(body: PasswordChange, request: Request, response: Response, user: User = Depends(current_user),
                     db: Session = Depends(get_db)) -> User:
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
     user.password_hash = hash_password(body.new_password)
     db.execute(delete(PushSubscription).where(PushSubscription.owner_id == user.id))
     user.session_version += 1  # Đăng xuất mọi phiên cũ trên thiết bị khác.
+    # This browser gets a new cookie below, so its sockets only need to reconnect (1012).
+    request.app.state.realtime_hub.end_session(request.cookies.get(SESSION_COOKIE), 1012)
     db.commit()
     _set_session(response, user)
     return user

@@ -60,7 +60,8 @@ def create_care(tank_id:int,body:CareCreate,user:User=Depends(current_user),db:S
     if body.performed_at>now:raise HTTPException(422,"Thời điểm thực hiện không được ở tương lai")
     if body.alert_id is not None:
         alert=owned_alert(db,tank,body.alert_id)
-        if body.performed_at<utc(alert.started_at):raise HTTPException(422,"Việc xử lý phải sau khi sự cố bắt đầu")
+        # The web form sends whole minutes.
+        if body.performed_at.replace(second=0,microsecond=0)<utc(alert.started_at).replace(second=0,microsecond=0):raise HTTPException(422,"Việc xử lý phải sau khi sự cố bắt đầu")
         if alert.acknowledged_at is None:alert.acknowledged_at=now
     row=CareLog(owner_id=user.id,tank_id=tank_id,**body.model_dump())
     row.note=(row.note or '').strip() or None

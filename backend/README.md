@@ -22,6 +22,13 @@ Mỗi lần MQTT reconnect, consumer subscribe lại topic.
 | GET /api/v1/devices/{id}/thresholds | Đọc ngưỡng |
 | PUT /api/v1/devices/{id}/thresholds | Ghi ngưỡng cho các mẫu tiếp theo |
 | WS /ws?device_id={id} | telemetry/status/alerts; text ping nhận JSON pong |
+| POST /api/v1/reminders/{id}/complete | Body tùy chọn `{"due_date": "..."}`: khác hạn hiện tại hoặc việc đã xong thì không đổi |
+
+Mỗi ping kiểm tra lại quyền của WebSocket: đóng mã 4401 khi phiên hết hiệu lực, 4404 khi không còn sở hữu thiết bị,
+1012 khi chính trình duyệt này vừa đổi mật khẩu (kết nối lại là được). Backend chạy tối đa 12 request HTTP cùng lúc,
+các request khác chờ, để không nghẽn pool kết nối CSDL.
+
+Nhắc việc: `due_date` tối đa 2100-01-01. Việc hằng tháng giữ ngày đã chọn (`repeat_day`, migration `0015_reminder_repeat_day`).
 
 Ngưỡng mặc định phục vụ demo:
 `temperature_min_c=22`, `temperature_max_c=30`, `ph_min=6.5`, `ph_max=8.5`,
@@ -33,7 +40,9 @@ Thao tác xác nhận/lưu ngưỡng hiện trả kết quả cho client gọi R
 tab khác thấy khi tải lại hoặc nhận đợt telemetry/status tiếp theo.
 
 Luật cảnh báo:
-- Nhiệt độ/pH ngoài khoảng cấu hình: warning. Hai cận thuộc khoảng bình thường.
+- Nhiệt độ/pH ngoài khoảng cấu hình: warning. Hai cận thuộc khoảng bình thường. Để đóng cảnh báo, số đo phải vào sâu
+  trong khoảng một đoạn đệm, tối đa bằng 1/4 độ rộng khoảng. Tin báo ghi rõ mức bị vượt, ví dụ "pH 9,1, cao hơn mức 8,5".
+- Telemetry có thời điểm đo sớm hơn đồng hồ máy chủ quá 120 giây bị bỏ qua và ghi log; status như vậy không đổi `last_seen_at`.
 - Độ đục từ ngưỡng warning: warning; từ ngưỡng critical: critical.
 - Số đo lỗi: sensor_error critical, thông báo tên chỉ số bị thiếu.
 - Bỏ qua luật giá trị của cảm biến đang lỗi; không tự đóng cảnh báo giá trị cũ khi chưa có số đo phục hồi.
@@ -85,7 +94,8 @@ nhận thông báo. Giữ khóa khi chuyển máy chủ. `PUSH_CONTACT` mặc đ
 của AquaSense. Khi tự triển khai ở nơi khác, thay bằng URL HTTPS liên hệ của đơn vị vận hành.
 Mạng Docker `push_out` cho phép backend gọi dịch vụ đẩy qua HTTPS, không mở cổng host.
 
-Mỗi sự cố mới ghi một tác vụ cho từng trình duyệt của chủ bể trong cùng giao dịch.
+Mỗi sự cố mới ghi một tác vụ cho từng trình duyệt của chủ bể trong cùng giao dịch. Như Telegram, báo mất kết nối và
+lỗi đầu dò chờ một lúc rồi mới gửi, đã hết thì bỏ.
 Worker kiểm tra lại quyền, trạng thái đã xem và phục hồi trước khi gửi. Lỗi tạm thời
 được thử lại tối đa ba lần. Đăng ký hết hạn (404/410) bị xóa. Các sự cố đã mở trước
 khi đăng ký không được gửi lại. Khi chính máy chủ ngừng hoạt động hoặc mất Internet,

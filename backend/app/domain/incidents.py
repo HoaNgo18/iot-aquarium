@@ -22,3 +22,13 @@ def metric_for(alert_type):
 
 def excursion(value,low,high):
     return max((low-value) if low is not None else 0, (value-high) if high is not None else 0, 0)
+
+
+SENSOR_DELAY_SECONDS = 60  # A probe being moved loses a reading or two. Skipped if it recovers by then.
+
+
+def notify_delay_seconds(alert_type: str, offline_delay: float) -> float:
+    """How long Telegram and Web Push wait before telling about a new alert."""
+    if alert_type == "offline":
+        return offline_delay  # A short Wi-Fi drop ends before the message is sent.
+    return SENSOR_DELAY_SECONDS if category(alert_type) == "sensor" else 0

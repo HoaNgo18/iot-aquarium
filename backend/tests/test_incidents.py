@@ -102,3 +102,11 @@ def test_migration_preserves_alerts():
   assert c.execute(text('SELECT threshold_low,peak_value FROM aquarium_alerts')).one()==(None,None)
   assert 'care_logs' in inspect(c).get_table_names()
  e.dispose()
+
+def test_care_logged_in_the_minute_the_alert_started(api):
+ client,sessions=api
+ start=NOW.replace(second=40,microsecond=0)
+ with sessions() as s:s.get(Alert,1).started_at=start;s.commit()
+ def send(at):return client.post('/api/v1/tanks/1/care-logs',json={'action':'other','performed_at':at.isoformat(),'alert_id':1})
+ assert send(start.replace(second=0)).status_code==201  # The form sends whole minutes.
+ assert send(start.replace(second=0)-timedelta(seconds=1)).status_code==422

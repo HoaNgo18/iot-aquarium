@@ -58,7 +58,8 @@ export default async page => {
   await open('uncalibrated', 'light', 1366, 768, 'uncalibrated-light-desktop.png');
   await page.locator('[data-calibrate-clarity]').click();
   await page.locator('#settings-panel-clarity:not([hidden])').waitFor();
-  await page.locator('#settings-probe-voltage').filter({ hasText: 'mV' }).waitFor();
+  await page.locator('.settings-technical summary').click();
+  await page.locator('#settings-filtered-voltage').filter({ hasText: 'mV' }).waitFor();
   await page.locator('#settings-close').click();
   await open('offline', 'dark', 1366, 768, 'offline-dark-desktop.png');
   await open('error', 'dark', 1366, 768, 'sensor-error-dark-desktop.png');

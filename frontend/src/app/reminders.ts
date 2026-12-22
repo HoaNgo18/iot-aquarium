@@ -24,13 +24,13 @@ export function groupReminders(items: Reminder[], now = new Date()) {
 
 const shift = (value: string, days: number) => new Date(Date.parse(`${value}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
 /** Same steps as the backend (domain/recurrence.py). */
-function nextRepeat(value: string, repeat: Repeat): string {
-  if (repeat === 'monthly') return shiftMonth(value, 1)
+function nextRepeat(value: string, repeat: Repeat, day?: number | null): string {
+  if (repeat === 'monthly') return shiftMonth(value, 1, day ?? undefined)
   return shift(value, repeat === 'daily' ? 1 : repeat === 'weekly' ? 7 : 14)
 }
-export function shiftMonth(value: string, months: number): string {
-  const [year, month, day] = value.split('-').map(Number), last = new Date(Date.UTC(year, month + months, 0))
-  return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(day, last.getUTCDate()))).toISOString().slice(0, 10)
+export function shiftMonth(value: string, months: number, wantedDay = Number(value.slice(8))): string {
+  const [year, month] = value.split('-').map(Number), last = new Date(Date.UTC(year, month + months, 0))
+  return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(wantedDay, last.getUTCDate()))).toISOString().slice(0, 10)
 }
 export const shiftDays = shift
 /** Monday to Sunday. */
@@ -53,7 +53,8 @@ export function occurrences(items: Reminder[], from: string, to: string, now = n
     if (!validDate(item.due_date)) continue
     add(item.due_date, { item, kind: item.done_at ? 'done' : item.due_date < today ? 'overdue' : 'due' })
     if (item.repeat === 'none' || item.done_at) continue
-    for (let day = nextRepeat(item.due_date, item.repeat); day <= to; day = nextRepeat(day, item.repeat)) if (day > today) add(day, { item, kind: 'repeat' })
+    const wanted = item.repeat_day ?? Number(item.due_date.slice(8))
+    for (let day = nextRepeat(item.due_date, item.repeat, wanted); day <= to; day = nextRepeat(day, item.repeat, wanted)) if (day > today) add(day, { item, kind: 'repeat' })
   }
   return days
 }

@@ -47,7 +47,7 @@ async page => {
   await page.getByText('⚠ Cảm biến 1/3 hoạt động', { exact: true }).waitFor();
   if (!(await page.locator('#alert-content').innerText()).includes('13 giờ 12 phút')) throw new Error('Duration must show hours and minutes');
   if (/độ đục/i.test(await page.locator('body').innerText())) throw new Error('Old terminology visible');
-  if (!(await page.locator('#clarity-zones').textContent()).includes('≥90%')) throw new Error('Threshold text differs');
+  if (!(await page.locator('#chart-legend').textContent()).includes('từ 90%')) throw new Error('Threshold text differs');
   if (await card.locator('.kpi-card__value small').textContent() !== '83%') throw new Error('Wrong clarity %');
   if (await card.locator('[data-probe-voltage]').isVisible()) throw new Error('Technical detail must collapse');
   await page.locator('#clarity-details-toggle').click();

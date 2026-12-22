@@ -74,7 +74,7 @@ async page => {
   await page.keyboard.press('End');
   for (let i = 0; i < 11; i++) await page.keyboard.press('ArrowLeft');
   await drawer.getByText('Hơi đục khi độ trong dưới 88%', { exact: true }).waitFor();
-  check((await page.locator('#clarity-zones').textContent()).includes('88%'), 'Preview annotation not updated');
+  check((await page.locator('#chart-legend').textContent()).includes('88%'), 'Preview annotation not updated');
   check(await page.locator('#history-chart').evaluate(canvas => canvas.toDataURL()) !== beforeChart, 'Preview colors did not redraw');
   check(settingsWrites === 0, 'Preview wrote settings before save');
   await drawer.locator('#settings-panel-clarity summary').click();

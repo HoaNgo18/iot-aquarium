@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {incidentStatus,duration,incidentWindow,chartSegments} from '../src/app/incidents.ts'
 test('viewed and recovered are independent; action does not resolve',()=>{
- assert.deepEqual(incidentStatus({ended_at:null,acknowledged_at:'now'},[{}]),{condition:'Đang diễn ra',awareness:'Đã xem',action:'Đã xử lý — đang chờ số đo trở lại bình thường'})
+ assert.deepEqual(incidentStatus({ended_at:null,acknowledged_at:'now'},[{}]),{condition:'Đang xảy ra',awareness:'Đã xem',action:'Đã xử lý — đang chờ số đo trở lại bình thường'})
  assert.equal(incidentStatus({ended_at:'end',acknowledged_at:null}).awareness,'Chưa xem')
  assert.equal(incidentStatus({ended_at:'end',acknowledged_at:'now'},[{}]).action,'')
 })

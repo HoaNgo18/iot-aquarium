@@ -19,7 +19,8 @@ export function drawClaritySparkline(canvas, history, baselines, rules, now = Da
   for (const [low, high, color] of rules ? [[clear, ceiling, '#45be8015'], [cloudy, clear, '#f0b85c15'], [0, cloudy, '#ff6b7215']] : []) {
     ctx.fillStyle = color; ctx.fillRect(0, y(high), width, y(low) - y(high));
   }
-  ctx.strokeStyle = '#4fa8ff'; ctx.fillStyle = '#4fa8ff'; ctx.lineWidth = 1.5;
+  const token = name => getComputedStyle(canvas).getPropertyValue(name).trim();
+  ctx.strokeStyle = ctx.fillStyle = token('--turbidity'); ctx.lineWidth = 1.5;
   let previous = null;
   for (const row of rows) {
     if (!Number.isFinite(row.clarity)) { previous = null; continue; }
@@ -28,13 +29,13 @@ export function drawClaritySparkline(canvas, history, baselines, rules, now = Da
     }
     ctx.beginPath(); ctx.arc(x(row.time), y(row.clarity), 1.5, 0, Math.PI * 2); ctx.fill(); previous = row;
   }
-  ctx.strokeStyle = '#91a4b5'; ctx.setLineDash([2, 3]);
+  ctx.strokeStyle = token('--text-muted'); ctx.setLineDash([2, 3]);
   for (const event of baselines) {
     const time = new Date(event.created_at).getTime();
     if (!event.water_changed || time < start || time > now) continue;
     ctx.beginPath(); ctx.moveTo(x(time), 2); ctx.lineTo(x(time), height - 2); ctx.stroke();
   }
   if (!rows.some(row => Number.isFinite(row.clarity))) {
-    ctx.fillStyle = '#91a4b5'; ctx.font = '12px sans-serif'; ctx.fillText('Chưa có dữ liệu trong 24 giờ', 8, height / 2);
+    ctx.fillStyle = token('--text-secondary'); ctx.font = `13px ${getComputedStyle(canvas).fontFamily}`; ctx.fillText('Chưa có số đo trong 24 giờ', 8, height / 2);
   }
 }

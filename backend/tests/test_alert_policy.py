@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime,timedelta,timezone
 import importlib.util
 from pathlib import Path
@@ -8,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.domain.alert_policy import AlertPolicy, ConditionState, DEFAULT, IMMEDIATE, SAMPLE_SECONDS, advance
-from app.domain.alert_rules import evaluate_telemetry
+from app.domain.alert_rules import ThresholdValues, evaluate_telemetry
 from app.evaluation.alert_replay import (
  Alarm, Incident, Sample, Scenario, THRESHOLDS, evaluate, evaluate_export, read_export, replay, scenarios, score,
 )
@@ -196,3 +197,19 @@ def test_policy_env_zero_and_invalid_config(monkeypatch):
  assert AlertPolicy(config.alert_confirm_seconds,config.alert_clear_seconds,{'temperature':config.alert_temperature_hysteresis,'ph':config.alert_ph_hysteresis,'turbidity':config.alert_turbidity_hysteresis})==IMMEDIATE
  with pytest.raises(ValueError):AlertPolicy(-1,0,{})
  with pytest.raises(ValueError):AlertPolicy(0,0,{'temperature':float('nan')})
+
+@pytest.mark.parametrize('metric,limits,outside,middle',[
+ ('temperature',dict(temperature_min_c=25.0,temperature_max_c=25.3),26,25.15),
+ ('ph',dict(ph_min=7.0,ph_max=7.1),7.4,7.05)])
+def test_narrow_safe_range_can_still_close(metric,limits,outside,middle):
+ thresholds=replace(ThresholdValues(22,30,6.5,8.5,60,80),**limits)
+ s=ConditionState();events=[]
+ for t in range(0,400,5):
+  r=advance(s,metric=metric,measured_at=BASE+timedelta(seconds=t),value=outside if t<100 else middle,thresholds=thresholds)
+  s=r.state;events.append(r.event)
+ assert events.count('opened')==1 and events.count('closed')==1
+
+@pytest.mark.parametrize('metric,value',[('temperature',29.81),('temperature',22.19),('ph',8.44),('ph',6.56)])
+def test_default_margin_is_unchanged_for_normal_ranges(metric,value):
+ r=step(ConditionState(active=True),0,value,metric=metric)
+ assert r.state.clearing_since is None

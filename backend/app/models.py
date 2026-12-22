@@ -200,6 +200,7 @@ class Reminder(Base):
     note: Mapped[str | None] = mapped_column(String(500))
     repeat: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    repeat_day: Mapped[int | None] = mapped_column(Integer)  # Monthly: wanted day; NULL means due_date.day.
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

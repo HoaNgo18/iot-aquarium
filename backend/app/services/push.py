@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.domain.incidents import notify_delay_seconds
 from app.models import Alert, PushJob, PushKey, PushSubscription, Tank
 
 
@@ -51,8 +52,8 @@ def signing_key(db: Session) -> PushKey:
 
 def enqueue_incident(db: Session, alert: Alert):
     db.flush()
-    # Same wait as Telegram: a short Wi-Fi drop ends before the message is sent.
-    delay = get_settings().notify_offline_delay_seconds if alert.alert_type == "offline" else 0
+    # Same wait as Telegram, so a short drop or a loose probe does not flood the phone.
+    delay = notify_delay_seconds(alert.alert_type, get_settings().notify_offline_delay_seconds)
     recipients = db.execute(
         select(PushSubscription.id, Tank.id)
         .join(Tank, Tank.owner_id == PushSubscription.owner_id)

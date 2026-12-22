@@ -9,6 +9,7 @@ from app.api.router import api_router
 from app.config import get_settings
 from app.mqtt_consumer import MqttConsumer
 from app.realtime import RealtimeHub
+from app.request_limit import RequestLimit
 from app.database import SessionLocal
 from app.services import telegram
 from app.services.backfill import BackfillState, check_backfills
@@ -84,6 +85,7 @@ def create_app(start_background_services: bool = True) -> FastAPI:
     )
     application.state.mqtt_consumer = consumer
     application.state.realtime_hub = realtime_hub
+    application.add_middleware(RequestLimit)
     application.include_router(api_router)
     return application
 

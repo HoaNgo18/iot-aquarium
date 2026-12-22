@@ -10,7 +10,7 @@ Migration `0010_incidents_care_logs` nối sau `0009_alert_policy`. Bốn cột 
 - `GET /api/v1/devices/{device}/alerts?closed_only=true&limit=30&before={id}`: lịch sử, cursor theo id giảm dần. Có thể dùng `active_only=true`; các filter kết hợp bằng AND.
 - `GET /api/v1/devices/{device}/telemetry/range?from={ISO8601}&to={ISO8601}`: tối đa 7 ngày, lấy mẫu mới nhất mỗi bucket khoảng 480 điểm như series. Thời điểm phải có múi giờ. Thiếu mẫu vẫn để trống.
 - `GET /api/v1/tanks/{id}/care-logs?alert_id={id}&limit=50&before={id}`.
-- `POST /api/v1/tanks/{id}/care-logs`: `{action,note,performed_at,alert_id?}`. Ghi nhật ký liên kết tự đánh dấu đã xem bằng thời gian ghi trên server; không đóng sự cố. Không cho performed_at ở tương lai hoặc trước sự cố liên kết.
+- `POST /api/v1/tanks/{id}/care-logs`: `{action,note,performed_at,alert_id?}`. Ghi nhật ký liên kết tự đánh dấu đã xem bằng thời gian ghi trên server; không đóng sự cố. Không cho performed_at ở tương lai hoặc trước sự cố liên kết (so theo phút).
 - `DELETE /api/v1/tanks/{id}/care-logs/{id}`: xóa nhật ký có xác nhận trên web. Không hủy thời điểm đã xem hay phục hồi.
 
 Mọi endpoint mới đều xác thực session và kiểm owner. Alert liên kết phải thuộc đúng thiết bị của tank. Người khác chủ → 404. Số liệu từ hành động đến phục hồi chỉ tính hành động được thực hiện không muộn hơn ended_at. Nếu sự cố chưa đóng, các độ trễ phục hồi trả NULL.

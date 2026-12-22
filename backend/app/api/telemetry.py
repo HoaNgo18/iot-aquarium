@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, or_, cast, func, Integer
 
 from app.database import get_db
+from app.domain.clock import latest_believable
 from app.models import Telemetry
 from app.repositories.telemetry import get_history, get_latest
 from app.schemas import TelemetryResponse
@@ -21,7 +22,8 @@ def last_valid_telemetry(device_id: str, db: Session = Depends(get_db)):
     conditions = {"temperature": Telemetry.temperature_c.is_not(None),
                   "ph": or_(Telemetry.ph.is_not(None), Telemetry.ph_mv.is_not(None)),
                   "clarity": Telemetry.clarity_pct.is_not(None)}
-    return {key: db.scalar(select(Telemetry).where(Telemetry.device_id == device_id, condition)
+    return {key: db.scalar(select(Telemetry).where(Telemetry.device_id == device_id, condition,
+                                                   Telemetry.measured_at <= latest_believable())
                           .order_by(Telemetry.measured_at.desc(), Telemetry.id.desc()).limit(1))
             for key, condition in conditions.items()}
 

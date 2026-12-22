@@ -18,9 +18,9 @@ const emit = defineEmits<{ complete: [item: Reminder]; edit: [item: Reminder] }>
   </li>
 </template>
 <style scoped>
-.card { display:flex; align-items:flex-start; min-width:0; background:var(--surface-elevated); border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:var(--radius-md) }
+.card { display:flex; align-items:flex-start; min-width:0; background:var(--surface-elevated); border:1px solid var(--border); border-radius:var(--radius-md) }
 .card button { border:0; background:none; color:var(--text); font:inherit; cursor:pointer }
-.tick { flex:none; display:grid; place-items:center; width:36px; padding:0 }
+.tick { flex:none; display:grid; place-items:center; width:36px; height:42px; padding:0 }
 .tick span { display:grid; place-items:center; width:20px; height:20px; border:1px solid var(--control-border); border-radius:50%; color:var(--accent) }
 .tick:hover span { border-color:var(--accent); background:var(--accent-soft) }
 .body { flex:1; min-width:0; padding:10px 8px 10px 0; text-align:left; overflow-wrap:anywhere }
@@ -28,9 +28,8 @@ const emit = defineEmits<{ complete: [item: Reminder]; edit: [item: Reminder] }>
 .body strong { display:block; font-size:14px; font-weight:600; line-height:1.4 }
 .body small { display:block; margin-top:2px; font-size:13px; line-height:1.4; color:var(--text-secondary) }
 .body .late { color:var(--danger-text) }
-.is-overdue { border-left-color:var(--danger) }
-.is-done { border-left-color:var(--border-strong) }
 .is-done strong { text-decoration:line-through; color:var(--text-muted) }
-.is-repeat { border-left-style:dashed; background:none }
+.is-repeat { border-style:dashed; background:none }
 .is-repeat .body { padding-left:12px }
+@media(pointer:coarse) { .tick { width:44px; height:44px } .body { min-height:44px } }
 </style>

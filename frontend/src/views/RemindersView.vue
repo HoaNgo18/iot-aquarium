@@ -64,6 +64,7 @@ async function save() {
   error.value = ''
   if (!form.title.trim()) { error.value = 'Nhập việc cần làm.'; return }
   if (!validDate(form.due_date)) { error.value = 'Chọn ngày đến hạn hợp lệ.'; return }
+  if (form.due_date > '2100-01-01') { error.value = 'Chọn ngày trước năm 2100.'; return }
   busy.value = true
   try {
     await api<Reminder>(editing.value ? `/reminders/${editing.value.id}` : '/reminders', { method: editing.value ? 'PATCH' : 'POST', body: jsonBody({ title: form.title.trim(), note: form.note.trim() || null, tank_id: form.tank_id ? Number(form.tank_id) : null, repeat: form.repeat, due_date: form.due_date }) })
@@ -75,7 +76,7 @@ async function complete(item: Reminder) {
   if (activeId.value != null) return
   activeId.value = item.id; actionError.value = ''
   try {
-    const saved = await api<Reminder>(`/reminders/${item.id}/${item.done_at ? 'reopen' : 'complete'}`, { method: 'POST' })
+    const saved = await api<Reminder>(`/reminders/${item.id}/${item.done_at ? 'reopen' : 'complete'}`, { method: 'POST', ...(item.done_at ? {} : { body: jsonBody({ due_date: item.due_date }) }) })
     session.notify(item.done_at ? 'Đã mở lại nhắc việc.' : saved.repeat === 'none' ? 'Đã đánh dấu xong.' : `Đã xong · lần tới ${formatDate(saved.due_date, true)}`)
     await session.refresh(true)
   } catch (cause) { actionError.value = (cause as Error).message }
@@ -91,11 +92,11 @@ async function remove() {
 </script>
 <template>
   <section class="shell-page reminders">
-    <header class="shell-page-heading"><div><p class="shell-eyebrow">MỖI VIỆC ĐÚNG LÚC</p><h1>Nhắc việc</h1><p class="shell-muted">{{ state.loadedReminders ? todaySummary : 'Lịch chăm sóc bể của bạn.' }}</p></div><button type="button" class="shell-button is-primary" @click="open()"><AppIcon name="plus" />Thêm nhắc việc</button></header>
+    <header class="shell-page-heading"><div><h1>Nhắc việc</h1><p v-if="state.loadedReminders && state.reminders.length" class="shell-muted">{{ todaySummary }}</p></div><button type="button" class="shell-button is-primary" @click="open()"><AppIcon name="plus" />Thêm nhắc việc</button></header>
     <div v-if="state.remindersError" class="shell-error-box" role="alert"><p>{{ state.remindersError }}</p><button type="button" class="shell-button" @click="session.refresh(true)">Thử lại</button></div>
     <p v-if="actionError" role="alert" class="shell-error">{{ actionError }}</p>
     <p v-if="state.loadingReminders && !state.loadedReminders" class="shell-loading" role="status">Đang tải nhắc việc…</p>
-    <div v-else-if="!state.reminders.length && !state.remindersError" class="shell-empty"><AppIcon name="reminders" :size="42" /><h2>Một lịch chăm bể gọn gàng</h2><p>Thêm việc thay nước, vệ sinh lọc hoặc kiểm tra cảm biến.</p><button type="button" class="shell-button is-primary" @click="open()">Thêm nhắc việc đầu tiên</button></div>
+    <div v-else-if="!state.reminders.length && !state.remindersError" class="shell-empty"><AppIcon name="reminders" :size="42" /><h2>Chưa có nhắc việc nào</h2><p>Thêm lịch thay nước, vệ sinh lọc hoặc lau đầu dò để không quên.</p><button type="button" class="shell-button is-primary" @click="open()">Thêm nhắc việc đầu tiên</button></div>
     <div v-if="state.reminders.length" class="shell-list-scroll planner" :class="`is-${view}`">
       <section class="calendar" aria-label="Lịch nhắc việc">
         <header>
@@ -134,21 +135,21 @@ async function remove() {
         </section></template>
       </div>
     </div>
-    <AppDialog :open="formOpen" :title="editing ? 'Sửa nhắc việc' : 'Thêm nhắc việc'" :busy="busy" @close="formOpen = false"><form class="shell-form" novalidate @submit.prevent="save"><label class="shell-field">Việc cần làm<input v-model="form.title" maxlength="120" required :disabled="busy" placeholder="Ví dụ: Vệ sinh lọc" /></label><label class="shell-field">Bể (tuỳ chọn)<select v-model="form.tank_id" :disabled="busy || !!state.tanksError"><option value="">Chung</option><option v-for="tank in state.tanks" :key="tank.id" :value="String(tank.id)">{{ tank.name }}</option></select></label><p v-if="state.tanksError" class="shell-error" role="alert">Chưa tải được danh sách bể. Đóng hộp thoại và thử tải lại trước khi sửa liên kết bể.</p><div class="shell-form-pair"><label class="shell-field">Ngày đến hạn<input v-model="form.due_date" type="date" required :disabled="busy" /></label><label class="shell-field">Lặp lại<select v-model="form.repeat" :disabled="busy"><option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ label }}</option></select></label></div><label class="shell-field">Ghi chú (tuỳ chọn)<textarea v-model="form.note" rows="3" maxlength="500" :disabled="busy"></textarea></label><p v-if="error" role="alert" class="shell-error">{{ error }}</p><div class="shell-actions"><button v-if="editing" type="button" class="shell-button delete" :disabled="busy" @click="removeEditing"><AppIcon name="trash" :size="18" />Xoá</button><button type="button" class="shell-button" :disabled="busy" @click="formOpen = false">Hủy</button><button type="submit" class="shell-button is-primary" :disabled="busy">{{ busy ? 'Đang lưu…' : 'Lưu nhắc việc' }}</button></div></form></AppDialog>
+    <AppDialog :open="formOpen" :title="editing ? 'Sửa nhắc việc' : 'Thêm nhắc việc'" :busy="busy" @close="formOpen = false"><form class="shell-form" novalidate @submit.prevent="save"><label class="shell-field">Việc cần làm<input v-model="form.title" maxlength="120" required :disabled="busy" placeholder="Ví dụ: Vệ sinh lọc" /></label><label class="shell-field">Bể (tuỳ chọn)<select v-model="form.tank_id" :disabled="busy || !!state.tanksError"><option value="">Chung</option><option v-for="tank in state.tanks" :key="tank.id" :value="String(tank.id)">{{ tank.name }}</option></select></label><p v-if="state.tanksError" class="shell-error" role="alert">Chưa tải được danh sách bể. Đóng hộp thoại và thử tải lại trước khi sửa liên kết bể.</p><div class="shell-form-pair"><label class="shell-field">Ngày đến hạn<input v-model="form.due_date" type="date" max="2100-01-01" required :disabled="busy" /></label><label class="shell-field">Lặp lại<select v-model="form.repeat" :disabled="busy"><option v-for="(label, key) in REPEAT_LABELS" :key="key" :value="key">{{ label }}</option></select></label></div><label class="shell-field">Ghi chú (tuỳ chọn)<textarea v-model="form.note" rows="3" maxlength="500" :disabled="busy"></textarea></label><p v-if="error" role="alert" class="shell-error">{{ error }}</p><div class="shell-actions"><button v-if="editing" type="button" class="shell-button delete" :disabled="busy" @click="removeEditing"><AppIcon name="trash" :size="18" />Xoá</button><button type="button" class="shell-button" :disabled="busy" @click="formOpen = false">Hủy</button><button type="submit" class="shell-button is-primary" :disabled="busy">{{ busy ? 'Đang lưu…' : 'Lưu nhắc việc' }}</button></div></form></AppDialog>
     <ConfirmDialog :open="!!deleting" title="Xoá nhắc việc?" :message="`Xoá “${deleting?.title ?? ''}” khỏi lịch của bạn?`" :busy="busy" :error="deleteError" @close="deleting = null" @confirm="remove" />
   </section>
 </template>
 <style scoped>
-.shell-main > .reminders { width:min(1600px,100%) }
 .planner { display:grid; gap:20px; grid-template-rows:minmax(min-content,1fr) }
-.calendar { display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); min-width:0 }
-.calendar header { display:flex; align-items:center; flex-wrap:wrap; gap:0 4px; padding:10px 16px; --bar:#b9d3f5; --bar-text:#12233d; --bar-tabs:#ffffff59; --bar-tab:white; background:var(--bar); color:var(--bar-text); border-radius:calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0 }
+.calendar { display:flex; flex-direction:column; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg); min-width:0 }
+.calendar header { display:flex; align-items:center; flex-wrap:wrap; gap:0 4px; padding:10px 16px; --bar:#b9d3f5; --bar-text:#12233d; --bar-tabs:#ffffff59; --bar-tab:white; background:var(--bar); color:var(--bar-text); border-radius:var(--radius-lg) var(--radius-lg) 0 0 }
 :root:not([data-theme="light"]) .calendar header { --bar:#6ea8ff4d; --bar-text:var(--text); --bar-tabs:#0000002e; --bar-tab:#6ea8ff59 }
 .calendar header :is(h2,button) { color:var(--bar-text) }
-.calendar header .shell-icon-button:hover { background:var(--bar-tabs) }
+.calendar header .shell-icon-button { background:none }
+.calendar header :is(.shell-icon-button,.shell-text-button):hover { background:var(--bar-tabs) }
 .calendar h2 { margin:0 8px 0 0; font-size:18px }
 .views { display:flex; margin-left:auto; padding:3px; background:var(--bar-tabs); border-radius:var(--radius-md) }
-.views button { min-height:36px; padding:0 14px; border:0; border-radius:6px; background:none; color:var(--text); font:inherit; font-size:14px; cursor:pointer }
+.views button { min-height:calc(var(--control-h) - 6px); padding:0 14px; border:0; border-radius:6px; background:none; color:var(--text); font:inherit; font-size:14px; cursor:pointer }
 .views button[aria-pressed="true"] { background:var(--bar-tab); font-weight:600 }
 /* Today is a filled circle, the chosen day a soft one, and a coloured line means there is work. */
 .number { position:relative; display:grid; place-items:center; width:38px; height:38px; border-radius:50%; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums }
@@ -167,7 +168,7 @@ async function remove() {
 .week h3 { display:grid; justify-items:center; gap:4px; margin:0 0 4px }
 .week h3 small { font-size:13px; font-weight:400; color:var(--text-muted) }
 .week ul,.late-strip ul { display:grid; gap:8px; margin:0; padding:0; list-style:none }
-.add { display:grid; place-items:center; border:0; border-radius:var(--radius-md); background:none; color:var(--text-muted); cursor:pointer }
+.add { display:grid; place-items:center; min-height:var(--control-h); border:0; border-radius:var(--radius-md); background:none; color:var(--text-muted); cursor:pointer }
 .add:hover { color:var(--text); background:var(--surface-hover) }
 .late-strip { padding:12px 16px; border-top:1px solid var(--border) }
 .late-strip h3 { margin:0 0 8px; font-size:14px; color:var(--danger-text) }
@@ -182,7 +183,7 @@ async function remove() {
 .month .is-today .number,.month .is-today:hover .number,.month .is-today[aria-pressed="true"] .number { background:var(--accent-strong); box-shadow:none }
 .month small { display:none }
 .big-day { margin-bottom:18px }
-.big-day strong { display:block; color:var(--accent); font-size:14px; text-transform:uppercase }
+.big-day strong { display:block; color:var(--accent); font-size:15px }
 .big-day b { display:block; font-size:52px; font-weight:400; line-height:1.15; font-variant-numeric:tabular-nums }
 .big-day p { margin:4px 0 0; color:var(--text-secondary) }
 .agenda { min-width:0 }
@@ -192,8 +193,8 @@ async function remove() {
 .delete { margin-right:auto; color:var(--danger-text) }
 @media(min-width:1200px) {
   .planner.is-month { grid-template-columns:minmax(0,1fr) minmax(300px,.42fr) }
-  .agenda { padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg) }
-  .agenda .shell-reminder-list { background:var(--surface-elevated) }
+  .agenda { padding:16px; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg) }
+  .agenda .shell-reminder-list { background:var(--surface-elevated); box-shadow:none }
 }
 @media(min-width:760px) {
   .month { grid-auto-rows:minmax(92px,1fr) }
@@ -210,5 +211,5 @@ async function remove() {
   .week ul { grid-column:2 }
   .add { grid-column:3; grid-row:1 }
 }
-@media(max-width:759px) { .planner { grid-template-rows:none } .calendar header { padding:10px 8px; gap:0 } .calendar h2 { margin:0 0 0 8px; font-size:16px } .calendar header .shell-icon-button { min-width:40px; width:40px } .views button { padding:0 9px } }
+@media(max-width:759px) { .planner { grid-template-rows:none } .calendar header { padding:10px 8px; gap:0 } .calendar h2 { margin:0 0 0 4px; font-size:15px; letter-spacing:-.02em; white-space:nowrap } .views { padding:0 } .views button { min-height:var(--control-h); padding:0 9px } }
 </style>

@@ -39,3 +39,11 @@ test('usual level: one line per card, one shared line while learning', () => {
   // Offline, or a server that does not send the field yet.
   for (const quiet of [null, item(null, null, null), item()]) assert.deepEqual(usualNotes(quiet), { metrics: {}, learning: '' })
 })
+test('a problem without an alert is told once on the card it concerns', () => {
+  const metrics = Object.fromEntries(['temperature', 'ph', 'clarity'].map(key => [key, { usual: null }]))
+  const watch = { level: 'watch', headline: 'Nên kiểm tra đầu dò pH', focus: 'ph', alert_id: null, metrics }
+  assert.deepEqual(usualNotes(watch, true).metrics, { ph: 'Nên kiểm tra đầu dò pH' })
+  assert.deepEqual(usualNotes(watch, false).metrics, {})
+  assert.deepEqual(usualNotes({ ...watch, alert_id: 4 }, true).metrics, {})
+  assert.deepEqual(usualNotes({ ...watch, level: 'ok' }, true).metrics, {})
+})

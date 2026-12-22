@@ -77,7 +77,7 @@ def update(chat, message, kind="private", number=1):
 
 
 def alert(db, kind="ph", active=True):
-    apply_decision(db, "one", AlertDecision(kind, active, "warning", "pH 6.30; khoảng cấu hình 6.5–8.5."), datetime.now(timezone.utc))
+    apply_decision(db, "one", AlertDecision(kind, active, "warning", "pH 6,3, thấp hơn mức 6,5"), datetime.now(timezone.utc))
 
 
 def deliver(sessions, reply=Reply(200)):

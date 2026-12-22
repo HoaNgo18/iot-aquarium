@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domain.clock import latest_believable
 from app.models import Telemetry
 from app.schemas import TelemetryPayload
 
@@ -37,10 +38,10 @@ def add_telemetry(session: Session, payload: TelemetryPayload) -> Telemetry:
     return row
 
 
-def get_latest(session: Session, device_id: str) -> Telemetry | None:
+def get_latest(session: Session, device_id: str, now: datetime | None = None) -> Telemetry | None:
     return session.scalar(
         select(Telemetry)
-        .where(Telemetry.device_id == device_id)
+        .where(Telemetry.device_id == device_id, Telemetry.measured_at <= latest_believable(now))
         .order_by(Telemetry.measured_at.desc(), Telemetry.id.desc())
         .limit(1)
     )

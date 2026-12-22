@@ -22,6 +22,19 @@ class PureAlertRuleTests(unittest.TestCase):
         for value in (5, 10):
             self.assertTrue(self.evaluate(ph=value)["ph"].active)
 
+    def test_messages_say_which_limit_was_crossed(self):
+        def text(**values):
+            metric = "ph" if "ph" in values else "temperature"
+            return self.evaluate(**values)[metric].message
+
+        self.assertEqual(text(temperature_c=20.4), "Nhiệt độ 20,4 °C, thấp hơn mức 22 °C")
+        self.assertEqual(text(temperature_c=31), "Nhiệt độ 31,0 °C, cao hơn mức 30 °C")
+        self.assertEqual(text(temperature_c=30.04), "Nhiệt độ 30,04 °C, cao hơn mức 30 °C")
+        self.assertEqual(text(temperature_c=27), "Nhiệt độ 27,0 °C, trong khoảng 22–30 °C")
+        self.assertEqual(text(ph=9.1), "pH 9,1, cao hơn mức 8,5")
+        self.assertEqual(text(ph=6.46), "pH 6,46, thấp hơn mức 6,5")
+        self.assertEqual(text(ph=7), "pH 7,0, trong khoảng 6,5–8,5")
+
     def test_turbidity_severity_and_boundaries(self):
         self.assertFalse(self.evaluate(turbidity_pct=59.9)["turbidity"].active)
         self.assertEqual(self.evaluate(turbidity_pct=60)["turbidity"].severity, "warning")

@@ -28,14 +28,14 @@ export function elapsedLabel(time, now = Date.now()) {
 export const METRIC_CARD_STATUSES = {
   normal: { label: 'Bình thường', tone: 'normal' },
   attention: { label: 'Cần chú ý', tone: 'warning' },
-  offline: { label: 'Mất kết nối', tone: 'neutral' },
+  offline: { label: 'Chưa có số đo mới', tone: 'neutral' },
   error: { label: 'Lỗi cảm biến', tone: 'danger' },
-  uncalibrated: { label: 'Chưa hiệu chỉnh', tone: 'uncalibrated' },
+  uncalibrated: { label: 'Chưa hiệu chuẩn', tone: 'uncalibrated' },
 };
 
 // Status priority is shared by all metric cards so their badges always mean the
 // same thing to the user. A current sensor fault is more actionable than a
-// missing calibration; an old sample is treated as a connection problem.
+// missing calibration; an old sample says nothing about the water now.
 export function metricCardStatus({ readingKind, sensorHealthy = true, calibrated = true, thresholdStatus = 'normal' }) {
   if (readingKind !== 'live') return METRIC_CARD_STATUSES.offline;
   if (sensorHealthy === false) return METRIC_CARD_STATUSES.error;

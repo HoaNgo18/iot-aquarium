@@ -38,7 +38,7 @@ onMounted(refresh); onBeforeUnmount(stop)
 </script>
 <template>
   <section class="shell-settings-section">
-    <div><h2>Nhận tin qua Telegram</h2><p class="shell-muted">Báo sớm khi bể có dấu hiệu bất thường. Dùng giống nhau trên iPhone và Android.</p></div>
+    <div><h2>Nhận tin qua Telegram</h2><p class="shell-muted">Tin nhắn đến ngay trên điện thoại khi bể có sự cố.</p></div>
     <div class="telegram">
       <p v-if="step === 'loading' && !error" role="status">Đang kiểm tra…</p>
       <p v-else-if="step === 'off'">Máy chủ chưa bật thông báo Telegram.</p>

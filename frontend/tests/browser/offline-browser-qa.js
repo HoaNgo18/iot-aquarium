@@ -44,7 +44,7 @@ async page => {
   check((await card.locator('[data-baseline-control]').getAttribute('title')).includes('mất kết nối'), 'Missing disabled reason');
   check(await card.locator('.sparkline').count() === 1, 'Consistent metric sparkline missing');
   await card.getByText('Đang dùng mốc thử 294 mV', { exact: true }).waitFor();
-  check((await page.locator('#chart-gaps').innerText()).includes('hiện tại'), 'Missing trailing no-data area');
+  check((await page.locator('#chart-legend').innerText()).includes('Không có số đo'), 'Missing trailing no-data area');
   check(await page.locator('#device-select option').last().textContent() === '+ Thêm thiết bị', 'Add device must be inside dropdown');
   for (const width of [1366, 1024]) {
     await page.setViewportSize({ width, height: 768 });

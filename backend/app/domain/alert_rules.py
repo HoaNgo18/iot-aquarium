@@ -24,6 +24,19 @@ def evaluate_connectivity(connectivity: str) -> list[AlertDecision]:
     return [AlertDecision("offline", connectivity == "offline", "warning", "Thiết bị đã mất kết nối.")]
 
 
+def _water_message(name: str, value: float, low: float, high: float, unit: str = "") -> str:
+    """Vietnamese text for the web, Telegram and Web Push."""
+    limit = low if value < low else high if value > high else None
+    # One decimal must not make a value outside the range look equal to the limit.
+    digits = 2 if limit is not None and round(value, 1) == limit else 1
+    reading = f"{name} {value:.{digits}f}".replace(".", ",") + unit
+    low_text, high_text = (f"{bound:g}".replace(".", ",") for bound in (low, high))
+    if limit is None:
+        return f"{reading}, trong khoảng {low_text}–{high_text}{unit}"
+    side, bound = ("thấp", low_text) if value < low else ("cao", high_text)
+    return f"{reading}, {side} hơn mức {bound}{unit}"
+
+
 def evaluate_telemetry(
     *,
     temperature_c: float | None,
@@ -49,13 +62,12 @@ def evaluate_telemetry(
             "temperature",
             temperature_c < thresholds.temperature_min_c or temperature_c > thresholds.temperature_max_c,
             "warning",
-            f"Nhiệt độ nước {temperature_c:.2f} °C; khoảng cấu hình "
-            f"{thresholds.temperature_min_c:g}–{thresholds.temperature_max_c:g} °C.",
+            _water_message("Nhiệt độ", temperature_c, thresholds.temperature_min_c, thresholds.temperature_max_c, " °C"),
         ))
     if ph is not None:
         decisions.append(AlertDecision(
             "ph", ph < thresholds.ph_min or ph > thresholds.ph_max, "warning",
-            f"pH {ph:.2f}; khoảng cấu hình {thresholds.ph_min:g}–{thresholds.ph_max:g}.",
+            _water_message("pH", ph, thresholds.ph_min, thresholds.ph_max),
         ))
     if turbidity_pct is not None:
         decisions.append(AlertDecision(

@@ -81,19 +81,19 @@ function move(event: PointerEvent) {
 </template>
 <style scoped>
 .trend { margin:0; min-width:0 }
-.trend svg { display:block; width:100%; height:250px; stroke:none; touch-action:pan-y }
+.trend svg { display:block; width:100%; height:250px; max-height:none; stroke:none; touch-action:pan-y }
 .trend text { font-size:12px; fill:var(--text-muted) }
 .trend .caption { fill:var(--text-secondary) }
 .trend figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 20px; font-size:13px; color:var(--text-secondary); min-height:22px }
 .trend figcaption b { color:var(--text); font-variant-numeric:tabular-nums }
 .trend-empty { color:var(--text-secondary); padding:60px 0; text-align:center; margin:0 }
 .future { fill:var(--accent-soft) }
-.limit { stroke:var(--warning); stroke-dasharray:5 4 }
+.limit { stroke:var(--text-muted) }
 .axis { stroke:var(--border-strong) }
 .mark { stroke:var(--text-muted); stroke-dasharray:2 4 }
 .mark-dot { fill:var(--text-muted) }
-.cone { fill:var(--warning-soft); stroke:none }
-.predicted { fill:none; stroke:var(--warning); stroke-width:2; stroke-dasharray:6 4 }
-.hit { fill:var(--warning); stroke:var(--surface); stroke-width:2 }
+.cone { fill:var(--danger-soft); stroke:none }
+.predicted { fill:none; stroke:var(--danger); stroke-width:2; stroke-dasharray:6 4 }
+.hit { fill:var(--danger); stroke:var(--surface); stroke-width:2 }
 .ring { stroke:var(--surface); stroke-width:2 }
 </style>

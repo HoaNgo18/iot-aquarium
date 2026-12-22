@@ -26,7 +26,7 @@ async page => {
   if (await card.locator('[data-ph-unit]').textContent() !== 'mV') throw new Error('Missing mV unit');
   if (!(await card.innerText()).includes('chưa phải số pH')) throw new Error('Voltage presented as pH');
   await page.locator('#metric-select').selectOption('phVoltage');
-  if (!(await page.locator('#metric-legend').innerText()).includes('GPIO34')) throw new Error('Wrong chart unit');
+  if (!(await page.locator('#chart-legend').innerText()).includes('mV')) throw new Error('Wrong chart unit');
   if (!await page.locator('#metric-select option[value="ph"]').evaluate(el => el.disabled)) throw new Error('Uncalibrated pH chart enabled');
   for (const width of [1366, 1024]) {
     await page.setViewportSize({ width, height: 768 });

@@ -129,7 +129,7 @@ async page => {
   const edit=page.getByRole('button',{name:'Sửa bể Bể phòng khách <img src=x>'});
   await edit.click();
   const editDialog=page.getByRole('dialog',{name:'Sửa thông tin bể'});
-  check(await editDialog.getByLabel('Mã thiết bị',{exact:true}).count()===0,'Edit must not offer device id');
+  check(await editDialog.getByLabel('Mã thiết bị',{exact:true}).getAttribute('readonly')!==null,'Edit must not change device id');
   await editDialog.getByLabel('Tên bể',{exact:true}).fill('Bể phòng khách');
   await editDialog.getByRole('button',{name:'Lưu thay đổi'}).click();
   await editDialog.waitFor({state:'hidden'});
@@ -234,9 +234,9 @@ async page => {
   await page.getByRole('button',{name:'Thử lại',exact:true}).click();
   await page.getByRole('heading',{name:'Bể phòng khách',exact:true}).waitFor();
   await page.getByRole('button',{name:'Xoá bể Bể phòng khách'}).click();
-  const deleteDialog=page.getByRole('dialog',{name:'Xoá bể khỏi tài khoản?'});
-  check((await deleteDialog.innerText()).includes('Dữ liệu đo vẫn được giữ'),'Missing unlink explanation');
-  await deleteDialog.getByRole('button',{name:'Xoá',exact:true}).click();
+  const deleteDialog=page.getByRole('dialog',{name:'Xoá bể “Bể phòng khách”?'});
+  check((await deleteDialog.innerText()).includes('Nhật ký chăm sóc'),'Missing care log warning');
+  await deleteDialog.getByRole('button',{name:'Xoá bể',exact:true}).click();
   await deleteDialog.waitFor({state:'hidden'});
   check(tanks.length===0,'Tank not deleted in fixture');
   await page.setViewportSize({width:1440,height:1000});

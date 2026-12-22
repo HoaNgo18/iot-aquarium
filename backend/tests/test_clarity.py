@@ -79,6 +79,7 @@ class ClarityTests(unittest.TestCase):
         self.assertEqual(row.clarity_since.replace(tzinfo=timezone.utc), self.now + timedelta(seconds=85))
 
     def test_alert_requires_continuous_30_minutes_and_deduplicates(self):
+        self.now -= timedelta(seconds=2400)  # Ingest refuses samples from the future.
         for seconds in range(0, 1821, 20): self.send(190, seconds)
         with self.sessions() as session:
             alerts = list(session.scalars(select(Alert).where(Alert.alert_type == 'clarity')))

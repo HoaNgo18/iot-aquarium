@@ -33,3 +33,7 @@ test('calendar shows due, late and finished work, and later turns of repeating w
 test('every page below a main page has one back target', () => {
   assert.deepEqual(['tank', 'incident', 'incidents', 'overview'].map(page => backTarget(page)?.href ?? null), ['#/tanks', '#/incidents', '#/notifications', null])
 })
+test('a monthly reminder on day 31 returns to day 31 after a short month', () => {
+  const item = { id: 1, title: 'x', repeat: 'monthly', due_date: '2027-02-28', repeat_day: 31, done_at: null }
+  assert.deepEqual([...occurrences([item], '2027-02-01', '2027-04-30', new Date('2027-02-10T05:00:00Z')).keys()], ['2027-02-28', '2027-03-31', '2027-04-30'])
+})

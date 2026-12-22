@@ -7,6 +7,7 @@ from app.models import Telemetry, ClarityBaseline
 from app.domain.alert_rules import AlertDecision
 from app.repositories.alerts import apply_decision, get_active_alert
 from app.domain.clarity_config import CLARITY_CONFIG
+from app.domain.clock import latest_believable
 from app.services.device_settings import effective_settings, clarity_revision
 
 def utc(value):
@@ -24,7 +25,8 @@ def process(session, row):
     rules, _ = effective_settings(session, row.device_id)
     row.settings_revision = clarity_revision(session, row.device_id)
     with session.no_autoflush:
-        previous = session.scalar(select(Telemetry).where(Telemetry.device_id == row.device_id)
+        previous = session.scalar(select(Telemetry).where(Telemetry.device_id == row.device_id,
+                                    Telemetry.measured_at <= latest_believable())
             .order_by(Telemetry.measured_at.desc(), Telemetry.id.desc()).limit(1))
         baseline = session.scalar(select(ClarityBaseline).where(
             ClarityBaseline.device_id == row.device_id, ClarityBaseline.created_at <= row.measured_at)
@@ -45,7 +47,8 @@ def process(session, row):
     window = [mv]
     if continuous and rules.median_window > 1:
         with session.no_autoflush:
-            recent = list(session.scalars(select(Telemetry).where(Telemetry.device_id == row.device_id)
+            recent = list(session.scalars(select(Telemetry).where(Telemetry.device_id == row.device_id,
+                                        Telemetry.measured_at <= latest_believable())
                 .order_by(Telemetry.measured_at.desc(), Telemetry.id.desc()).limit(rules.median_window - 1)))
         newer_at = utc(row.measured_at)
         for sample in recent:

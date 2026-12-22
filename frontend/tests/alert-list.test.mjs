@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { alertSections, alertStatus, describeAlert } from '../src/dashboard/alert-list.js'
 
 const now = Date.parse('2026-12-22T12:00:00Z')
-const row = (id, change = {}) => ({ id, alert_type: 'ph', message: 'pH 9.10; khoảng cấu hình 6.5–8.5.', started_at: new Date(now - id * 60000).toISOString(),
+const row = (id, change = {}) => ({ id, alert_type: 'ph', message: 'pH 9,1, cao hơn mức 8,5', started_at: new Date(now - id * 60000).toISOString(),
   ended_at: null, acknowledged_at: null, value_at_start: 9.1, threshold_low: 6.5, threshold_high: 8.5, ...change })
 
 test('a water alert reads as metric, side and limits', () => {

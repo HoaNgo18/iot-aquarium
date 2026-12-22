@@ -11,7 +11,7 @@ export function mountSettingsDrawer(root, options) {
   root.insertAdjacentHTML('beforeend', `
     <dialog id="settings-drawer" class="settings-drawer" aria-labelledby="settings-title">
       <form id="settings-form" novalidate>
-        <header class="settings-header"><div><h2 id="settings-title">Cài đặt bể cá</h2><p id="settings-device"></p></div><button type="button" id="settings-close" class="settings-icon-button" aria-label="Đóng cài đặt">×</button></header>
+        <header class="settings-header"><div><h2 id="settings-title">Cài đặt bể cá</h2><p id="settings-device"></p></div><button type="button" id="settings-close" class="settings-icon-button" aria-label="Đóng cài đặt"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
         <div class="settings-tabs" role="tablist" aria-label="Nhóm cài đặt">
           ${[['temperature', 'Nhiệt độ'], ['ph', 'pH'], ['clarity', 'Độ trong'], ['alerts', 'Cảnh báo']].map(([key, label], index) => `<button type="button" role="tab" id="settings-tab-${key}" data-settings-tab="${key}" aria-controls="settings-panel-${key}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}">${label}</button>`).join('')}
         </div>
@@ -28,38 +28,36 @@ export function mountSettingsDrawer(root, options) {
             <h3>Độ trong của nước</h3>
             <div class="settings-baseline">
               <span>Mốc nước sạch</span><strong id="settings-baseline-value">Chưa có mốc</strong><span id="settings-baseline-time"></span>
-              <p class="settings-hint">Ngâm đầu dò trong nước sạch, tránh bọt khí và giữ yên 1–2 phút trước khi lưu.</p>
-              <dl class="settings-readings">
-                <div><dt>Điện áp đầu dò hiện tại</dt><dd id="settings-probe-voltage">—</dd></div>
-                <div><dt>Mốc dự phòng firmware</dt><dd id="settings-firmware-reference">—</dd></div>
-              </dl>
+              <p class="settings-hint">Ngâm đầu dò trong nước sạch, giữ yên 1–2 phút rồi bấm nút dưới đây. Mốc được lưu ngay và chỉ áp dụng cho số đo mới.</p>
               <button type="button" class="button button--secondary" id="settings-reset-baseline">Đặt mốc nước sạch</button>
             </div>
-            <p class="settings-hint">Mốc được lưu ngay sau khi xác nhận và chỉ áp dụng cho các mẫu mới.</p>
             <details class="settings-technical"><summary>Thông tin kỹ thuật</summary>
               <dl class="settings-readings">
-                <div><dt>Điện áp pH thô</dt><dd id="settings-ph-voltage">—</dd></div>
-                <div><dt>Điện áp độ đục thô</dt><dd id="settings-turbidity-voltage">—</dd></div>
-                <div><dt>Điện áp độ đục sau lọc</dt><dd id="settings-filtered-voltage">—</dd></div>
+                <div><dt>Đầu dò pH</dt><dd id="settings-ph-voltage">—</dd></div>
+                <div><dt>Đầu dò độ trong</dt><dd id="settings-turbidity-voltage">—</dd></div>
+                <div><dt>Đầu dò độ trong, sau khi làm mượt</dt><dd id="settings-filtered-voltage">—</dd></div>
+                <div><dt>Mốc nước sạch đã lưu</dt><dd id="settings-saved-reference">—</dd></div>
+                <div><dt>Mốc có sẵn trong thiết bị</dt><dd id="settings-firmware-reference">—</dd></div>
               </dl>
             </details>
             ${field('clear_min_pct', '<span id="clear-slider-label">Ngưỡng Hơi đục</span>', 1, 99, '', 1, 'range')}
             ${field('cloudy_below_pct', '<span id="cloudy-slider-label">Ngưỡng Đục</span>', 0, 98, '', 1, 'range')}
-            <p class="settings-hint">Kéo thanh trượt để xem trước dải màu trên biểu đồ. Bấm Lưu để áp dụng.</p>
+            <p class="settings-hint">Kéo để xem thử trên biểu đồ. Bấm Lưu để áp dụng.</p>
             <div class="settings-chart-preview"><span>Xem trước · 24 giờ qua</span><canvas id="settings-clarity-preview" role="img" aria-label="Xem trước dải màu độ trong trong 24 giờ"></canvas></div>
             <details class="settings-advanced"><summary>Nâng cao</summary>
-              <label class="settings-check"><input type="checkbox" name="auto_hysteresis"/> Tự đặt ngưỡng thoát</label><p class="settings-hint">Cách ngưỡng vào khoảng 3–5 điểm %, thu hẹp khi hai ngưỡng gần nhau.</p>
-              ${field('cloudy_recovery_above_pct', 'Thoát Đục khi độ trong trên', 0, 100, '%')}
-              ${field('clear_recovery_above_pct', 'Về Trong khi độ trong trên', 0, 100, '%')}
+              <label class="settings-check"><input type="checkbox" name="auto_hysteresis"/> Tự chọn mức hết đục</label><p class="settings-hint">Nước phải trong hơn mức báo khoảng 3–5% thì mới được coi là hết đục, để cảnh báo không bật tắt liên tục.</p>
+              ${field('cloudy_recovery_above_pct', 'Hết “Đục” khi độ trong trên', 0, 100, '%')}
+              ${field('clear_recovery_above_pct', 'Trở lại “Trong” khi độ trong trên', 0, 100, '%')}
             </details>
           </section>
           <section id="settings-panel-alerts" role="tabpanel" aria-labelledby="settings-tab-alerts" hidden>
             <h3>Cảnh báo và độ nhạy</h3>
-            ${field('sensor_timeout_minutes', 'Báo lỗi cảm biến sau khi mất dữ liệu', 0, 60, 'phút', 0.5)}
-            <p class="settings-hint">0: báo ngay khi mẫu lỗi. Nếu ngừng nhận mẫu hoàn toàn, chờ ít nhất 1 phút.</p>
-            ${field('alert_after_seconds', 'Cảnh báo khi độ trong thấp liên tục', 1, 1440, 'phút', 1)}
-            <fieldset class="settings-sensitivity"><legend>Độ nhạy</legend>${Object.entries(SENSITIVITY).map(([key, value]) => `<label><input type="radio" name="sensitivity" value="${key}"/> ${value.label}</label>`).join('')}</fieldset>
-            <details class="settings-advanced"><summary>Nâng cao</summary><p id="settings-filter-summary" class="settings-hint"></p><div class="settings-pair">${field('median_window', 'Số mẫu trung vị', 1, 61, 'mẫu', 2)}${field('ema_seconds', 'Thời gian EMA', 1, 300, 'giây', 1)}</div></details>
+            ${field('sensor_timeout_minutes', 'Báo lỗi đầu dò khi mất số đo quá', 0, 60, 'phút', 0.5)}
+            <p class="settings-hint">Đặt 0 để báo ngay. Nếu thiết bị ngừng gửi hẳn, hệ thống chờ ít nhất 1 phút.</p>
+            ${field('alert_after_seconds', 'Báo nước đục khi độ trong thấp liên tục', 1, 1440, 'phút', 1)}
+            <fieldset class="choice"><legend>Độ nhạy của số đo độ trong</legend><div class="segmented">${Object.entries(SENSITIVITY).map(([key, value]) => `<label><input type="radio" name="sensitivity" value="${key}"/> ${value.label}</label>`).join('')}</div></fieldset>
+            <p class="settings-hint">Nhạy thì báo nhanh hơn. Ít nhạy thì ít báo nhầm hơn.</p>
+            <details class="settings-advanced"><summary>Nâng cao</summary><p id="settings-filter-summary" class="settings-hint"></p><div class="settings-pair">${field('median_window', 'Số lần đo gộp lại', 1, 61, 'lần', 2)}${field('ema_seconds', 'Thời gian làm mượt', 1, 300, 'giây', 1)}</div></details>
           </section>
           <details class="settings-history"><summary>Lịch sử thay đổi</summary><div id="settings-history-content"></div><button type="button" id="settings-history-retry" class="settings-text-button">Tải lại lịch sử</button></details>
         </div>
@@ -113,13 +111,13 @@ export function mountSettingsDrawer(root, options) {
     if (draft) {
       $('#clear-slider-label').textContent = `Hơi đục khi độ trong dưới ${draft.clear_min_pct}%`;
       $('#cloudy-slider-label').textContent = `Đục khi độ trong dưới ${draft.cloudy_below_pct}%`;
-      $('#settings-filter-summary').textContent = `${draft.sensitivity === 'custom' ? 'Tùy chỉnh · ' : ''}Trung vị ${draft.median_window} mẫu · EMA ${draft.ema_seconds} giây`;
+      $('#settings-filter-summary').textContent = `${draft.sensitivity === 'custom' ? 'Đang dùng mức tự chọn. ' : ''}Lấy số đo ở giữa trong ${draft.median_window} lần đo gần nhất, rồi làm mượt trong ${draft.ema_seconds} giây.`;
     }
     const baseline = current.baselines?.[0];
-    const formatMv = value => Number.isFinite(value) ? `${value.toFixed(1).replace('.', ',')} mV` : 'Chưa có mẫu';
-    $('#settings-baseline-value').textContent = baseline && Number.isFinite(baseline.reference_mv) ? formatMv(baseline.reference_mv) : 'Chưa có mốc đã lưu';
-    $('#settings-baseline-time').textContent = baseline ? `Đặt lúc ${new Date(baseline.created_at).toLocaleString('vi-VN')}` : 'Hãy đặt mốc trước khi dùng phần trăm độ trong.';
-    $('#settings-probe-voltage').textContent = formatMv(current.latest?.turbidityVoltage);
+    const formatMv = value => Number.isFinite(value) ? `${value.toFixed(1).replace('.', ',')} mV` : 'Chưa có số đo';
+    $('#settings-baseline-value').textContent = baseline ? 'Đã đặt' : 'Chưa đặt';
+    $('#settings-baseline-time').textContent = baseline ? `Lần gần nhất: ${new Date(baseline.created_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}` : 'Cần đặt mốc thì phần trăm độ trong mới đúng.';
+    $('#settings-saved-reference').textContent = baseline && Number.isFinite(baseline.reference_mv) ? formatMv(baseline.reference_mv) : 'Chưa có mốc';
     $('#settings-firmware-reference').textContent = formatMv(current.latest?.turbidityReference);
     $('#settings-ph-voltage').textContent = formatMv(current.latest?.phVoltage);
     $('#settings-turbidity-voltage').textContent = formatMv(current.latest?.turbidityVoltage);
@@ -146,7 +144,6 @@ export function mountSettingsDrawer(root, options) {
     if (typeof value === 'boolean') return value ? 'Có' : 'Không';
     const number = Number.isFinite(value) ? value.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) : value;
     if (key.endsWith('_pct')) return `${number}%`;
-    if (key === 'reference_mv') return `${number} mV`;
     if (key.startsWith('temperature_')) return `${number} °C`;
     if (key === 'sensor_timeout_minutes') return `${number} phút`;
     if (key === 'alert_after_seconds') return `${value / 60} phút`;
@@ -160,7 +157,7 @@ export function mountSettingsDrawer(root, options) {
       const rows = await options.request(id, '/settings/history');
       if (generation !== loadGeneration || id !== deviceId) return;
       $('#settings-history-content').innerHTML = rows.length ? rows.map(row => {
-        const changes = Object.keys(row.after).filter(key => SETTING_LABELS[key] && (row.action === 'baseline' && key === 'reference_mv' || JSON.stringify(row.before[key]) !== JSON.stringify(row.after[key])));
+        const changes = Object.keys(row.after).filter(key => SETTING_LABELS[key] && key !== 'reference_mv' && JSON.stringify(row.before[key]) !== JSON.stringify(row.after[key]));
         return `<article class="settings-change"><strong>${row.action === 'baseline' ? 'Đặt mốc nước sạch' : 'Cập nhật cài đặt'}</strong><time>${escape(new Date(row.changed_at).toLocaleString('vi-VN'))}</time><dl>${changes.map(key => `<div><dt>${SETTING_LABELS[key]}</dt><dd>${escape(displayValue(key, row.before[key]))} → ${escape(displayValue(key, row.after[key]))}</dd></div>`).join('')}</dl></article>`;
       }).join('') : '<p>Chưa có thay đổi được lưu.</p>';
     } catch (error) { if (id === deviceId && generation === loadGeneration) $('#settings-history-content').textContent = `Không tải được lịch sử. ${error.message}`; }

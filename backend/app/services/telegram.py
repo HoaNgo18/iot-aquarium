@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.domain.advice import NAMES, amount, decimal, duration
-from app.domain.incidents import EARLY, category, excursion, metric_for, water_metric
+from app.domain.incidents import EARLY, category, excursion, metric_for, notify_delay_seconds, water_metric
 from app.domain.sensor_health import SENSOR_LABELS
 from app.models import Alert, Tank, TelegramLink, TelegramMessage, Telemetry
 from app.services.device_settings import effective_settings
@@ -29,7 +29,6 @@ POLL_SECONDS = 5  # Short enough for a clean shutdown
 MAX_ATTEMPTS = 5
 NETWORK_RETRY_HOURS = 24
 LINK_MINUTES = 10
-SENSOR_DELAY_SECONDS = 60  # A probe being moved loses a reading or two. Skipped if it recovers by then.
 
 WORSE_STEP = {"temperature": 2.0, "ph": 0.5, "clarity": 15.0}  # Further from the limit than last told
 WORSE_GAP = timedelta(minutes=10)
@@ -85,11 +84,8 @@ def _queue(session, alert, kind):
     connection = session.connection()
     users = connection.execute(select(TelegramLink.user_id).join(Tank, Tank.owner_id == TelegramLink.user_id).where(
         Tank.device_id == alert.device_id, TelegramLink.chat_id.is_not(None), TelegramLink.blocked.is_(False))).scalars().all()
-    delay = 0
-    if kind == "opened" and alert.alert_type == "offline":
-        delay = get_settings().notify_offline_delay_seconds
-    elif kind == "opened" and category(alert.alert_type) == "sensor":
-        delay = SENSOR_DELAY_SECONDS
+    delay = (notify_delay_seconds(alert.alert_type, get_settings().notify_offline_delay_seconds)
+             if kind == "opened" else 0)
     for user_id in users:
         exists = connection.scalar(select(TelegramMessage.alert_id).where(
             TelegramMessage.alert_id == alert.id, TelegramMessage.user_id == user_id, TelegramMessage.kind == kind))

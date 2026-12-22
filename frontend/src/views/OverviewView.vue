@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../app/api'
 import { METRICS, needsAttention, type Insights, type MetricKey } from '../app/insights'
 import { useSession } from '../app/session'
-import { coveredHours, DAY, dayEvents, dayHours, describeTank, prioritizeAlerts } from '../app/overview'
-import { clockTime, numberText, relativeTime, todayVN } from '../app/format'
+import { DAY, dayEvents, dayHours, describeTank, prioritizeAlerts } from '../app/overview'
+import { relativeTime, todayVN } from '../app/format'
 import { dueLabel, reminderGroup } from '../app/reminders'
 import { tankHref } from '../app/route'
 import { incidentHref, type CareLog } from '../app/incidents'
@@ -12,6 +12,7 @@ import { alertStatus, describeAlert } from '../dashboard/alert-list.js'
 import type { AlertRecord } from '../types/monitoring'
 import type { Tank } from '../app/types'
 import AppIcon from '../components/AppIcon.vue'
+import DayChart from '../components/DayChart.vue'
 import StatusChip from '../components/StatusChip.vue'
 import AquariumScene from '../components/AquariumScene.vue'
 
@@ -41,7 +42,7 @@ const headline = computed(() => {
 })
 const lead = computed(() => {
   if (!issues.value) return 'Nhiệt độ, pH và độ trong đều nằm trong ngưỡng.'
-  if (tanks.value.length > 1) return 'Bể cần chú ý được xếp lên đầu.'
+  if (tanks.value.length > 1) return ''
   return first.value.action || (first.value.current ? 'Mở bể để xem chi tiết.' : `${measured(first.value.tank)}.`)
 })
 // A few tanks fit side by side; with many, only the ones that need attention.
@@ -67,18 +68,15 @@ const trends = computed(() => {
     const [low, high] = metric.key === 'temperature' ? [limits?.temperature_min_c ?? null, limits?.temperature_max_c ?? null]
       : metric.key === 'ph' ? [limits?.ph_min ?? null, limits?.ph_max ?? null] : [null, null]
     const trend = dayHours(data.rows, metric.key, low, high, data.at)
-    const text = (value: number) => numberText(value, metric.key === 'clarity' ? 0 : 1)
-    const between = (from: number, to: number) => [...new Set([text(from), text(to)])].join(' – ')
     const states = metric.key === 'clarity' ? data.rows.map(row => row.clarity_state) : []
     const warn = !!trend && (trend.outside || states.includes('cloudy') || recentAlert(tank.id, metric.key))
     const note = !trend ? metric.key === 'clarity' && data.rows.some(row => row.clarity_pct > 120) ? 'Ngoài dải đo' : 'Chưa có số đo'
       : metric.key === 'clarity' ? warn ? 'Có lúc nước đục' : states.includes('slight') ? 'Có lúc hơi đục' : 'Nước trong'
       : trend.allOutside ? 'Ngoài ngưỡng' : warn ? 'Có lúc ngoài ngưỡng' : limits ? 'Trong ngưỡng' : ''
-    return { ...metric, trend, warn, note, range: trend ? between(trend.low, trend.high) : '',
-      bars: trend?.bars.map(bar => ({ ...bar, label: `${clockTime(bar.from)}–${clockTime(bar.to)}: ${between(bar.low, bar.high)} ${metric.unit}`.trim() })) ?? [] }
+    return { ...metric, trend, warn, note }
   })
 })
-const covered = computed(() => day.value ? coveredHours(day.value.rows as { measured_at: string }[]) : 24)
+const legend = computed(() => ({ band: trends.value.some(item => item.trend?.band), outside: trends.value.some(item => item.trend?.hours.some(point => point.outside)) }))
 const events = computed(() => dayEvents(state.tanks.flatMap(tank => activity.value[tank.id] ? [{ tank, ...activity.value[tank.id] }] : []), +state.now))
 const eventsReady = computed(() => state.tanks.every(tank => activity.value[tank.id]))
 const eventTitle = (event: typeof events.value[number]) => event.alert ? describeAlert(event.alert).title : event.title
@@ -128,18 +126,18 @@ onBeforeUnmount(() => { controller.abort(); timers.forEach(clearInterval); docum
     <div v-if="state.tanksError" class="shell-error-box" role="alert">
       <p>{{ state.tanksError }}</p><button class="shell-button" @click="session.refresh(true)">Thử lại</button>
     </div>
-    <p v-else-if="!state.loadedTanks" role="status">Đang kiểm tra các bể…</p>
-    <div v-else-if="!first" class="shell-empty">
+    <p v-if="!state.loadedTanks && !state.tanksError" role="status">Đang kiểm tra các bể…</p>
+    <div v-else-if="!first && state.loadedTanks" class="shell-empty">
       <AppIcon name="tanks" :size="48"/><h1>Thêm bể đầu tiên</h1>
       <p>Ghép nối thiết bị để xem số đo và nhận cảnh báo về bể của bạn.</p>
       <a href="#/tanks?add=1" class="shell-button is-primary">Thêm bể</a>
       <a href="#/guide">Xem hướng dẫn</a>
     </div>
-    <template v-else>
+    <template v-else-if="first">
       <div class="board">
       <div class="main">
       <header class="summary">
-        <div><h1>{{ headline }}</h1><p>{{ lead }}</p></div>
+        <div><h1>{{ headline }}</h1><p v-if="lead">{{ lead }}</p></div>
         <a v-if="tanks.length === 1 && first.href" class="shell-button is-primary" :href="first.href">Xem sự cố</a>
         <a v-else-if="tanks.length === 1" class="shell-button" :href="tankHref(first.tank.device_id)">Xem bể</a>
       </header>
@@ -157,23 +155,12 @@ onBeforeUnmount(() => { controller.abort(); timers.forEach(clearInterval); docum
           <select v-if="tanks.length > 1" :value="shown?.id" aria-label="Chọn bể" @change="picked = Number(($event.target as HTMLSelectElement).value)">
             <option v-for="tank in state.tanks" :key="tank.id" :value="tank.id">{{ tank.name }}</option>
           </select>
-          <p v-if="trends.length">Mỗi cột là một giờ, dải nền xanh là khoảng bạn đặt.<template v-if="covered < 22"> Giờ không có số đo để trống.</template></p>
+          <ul v-if="trends.length" class="legend"><li><i class="dot"></i>Số đo từng giờ</li><li v-if="legend.band"><i class="area"></i>Khoảng an toàn</li><li v-if="legend.outside"><i class="dot out"></i>Ngoài khoảng</li></ul>
         </header>
         <div v-if="trends.length" class="day">
           <figure v-for="item in trends" :key="item.key">
-            <figcaption>
-              <span>{{ item.name }}</span><small :class="{ late: item.warn }">{{ item.note }}</small>
-              <b v-if="item.trend"><small>Thường </small>{{ item.range }}<small v-if="item.unit">&nbsp;{{ item.unit }}</small></b>
-            </figcaption>
-            <template v-if="item.trend">
-              <div class="bars" role="img" :aria-label="`${item.name} 24 giờ qua, thường ở mức ${item.range} ${item.unit}. ${item.note}`">
-                <i v-if="item.trend.band" class="band" :style="{ bottom: `${item.trend.band.bottom}%`, height: `${item.trend.band.height}%` }"><template v-if="item.trend.band.height > 36"><small>{{ numberText(item.trend.band.high, item.trend.band.high % 1 ? 1 : 0) }}</small><small>{{ numberText(item.trend.band.low, item.trend.band.low % 1 ? 1 : 0) }}</small></template></i>
-                <span v-for="bar in item.bars" :key="bar.hour" :title="bar.label" :style="{ left: `${bar.hour / 24 * 100}%` }">
-                  <i :style="{ bottom: `${bar.bottom}%`, height: `${bar.height}%`, background: bar.outside ? 'var(--warning)' : item.color }"></i>
-                </span>
-              </div>
-              <div class="axis" aria-hidden="true"><span>24 giờ trước</span><span>12 giờ</span><span>Bây giờ</span></div>
-            </template>
+            <figcaption><b>{{ item.name }}<small v-if="item.unit"> ({{ item.unit }})</small></b><small :class="{ late: item.warn }">{{ item.note }}</small></figcaption>
+            <DayChart v-if="item.trend && day" :trend="item.trend" :name="item.name" :unit="item.unit" :decimals="item.key === 'clarity' ? 0 : 1" :color="item.color" :end="day.at"/>
           </figure>
         </div>
         <p v-else class="quiet" :role="historyError ? 'alert' : undefined">{{ historyError ? 'Chưa tải được số đo 24 giờ qua.' : day ? 'Chưa có số đo nào trong 24 giờ qua.' : 'Đang tải số đo…' }}
@@ -216,65 +203,55 @@ onBeforeUnmount(() => { controller.abort(); timers.forEach(clearInterval); docum
 </template>
 
 <style scoped>
-/* The page itself is full width, so its scrollbar sits at the edge of the window. */
-.shell-page.today { width:100%; padding-inline:max(24px,calc((100% - 1560px) / 2)); overflow-y:auto; overflow-wrap:anywhere }
+.today { overflow-wrap:anywhere }
 .today > * { flex:none }
 .today > .board { flex:1 0 auto }
 .board { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,360px); gap:24px }
 .main,.side { display:flex; flex-direction:column; gap:20px; min-width:0 }
-.today h2 { margin:0 0 12px; font-size:17px; letter-spacing:0 }
+.today h2 { margin:0 0 12px }
 .summary { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap }
-.summary h1 { margin:0 0 4px; font-size:28px }
-.summary p { margin:0; max-width:64ch; color:var(--text-secondary) }
+.summary h1 { margin:0 }
+.summary p { margin:4px 0 0; max-width:64ch; color:var(--text-secondary) }
 .tiles { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px }
-.tiles a { height:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; align-content:center; padding:12px 14px; color:var(--text); text-decoration:none; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg) }
-.tiles a:hover { border-color:var(--border-strong) }
+.tiles a { height:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; align-content:center; padding:12px 14px; color:var(--text); text-decoration:none; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg); transition:background-color var(--ease) }
+:is(.tiles,.rows) a:hover { background:var(--surface-elevated) }
 .tiles strong { font-size:15px }
 .tiles small { grid-column:1/-1; color:var(--text-secondary); font-size:13px }
-.rows { list-style:none; margin:0; padding:0; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg) }
+.rows { list-style:none; margin:0; padding:0; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg); overflow:hidden }
 .rows li + li { border-top:1px solid var(--border) }
 .rows a { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 16px; align-items:center; padding:12px 16px; color:var(--text); text-decoration:none }
-.rows a:hover strong { text-decoration:underline }
 .rows strong { font-size:15px }
 .rows small { grid-column:1; color:var(--text-secondary); font-size:13px }
 .rows span { grid-column:2; grid-row:1/3; font-size:13px; color:var(--text-secondary) }
-.today .late { color:var(--warning-text) }
+.rows .late { color:var(--danger-text) }
+.day figcaption .late { color:var(--warning-text) }
 .quiet { margin:0; font-size:14px; color:var(--text-secondary) }
 .day-head { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; margin-bottom:12px }
 .today .day-head h2 { margin:0 }
-.day-head p { margin:0; font-size:13px; color:var(--text-secondary) }
-.day-head select { width:auto; max-width:100%; min-height:44px; padding:0 10px; font:inherit; font-size:14px; color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-md) }
+.legend { list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; margin:0 0 0 auto; padding:0; font-size:13px; color:var(--text-secondary) }
+.legend li { display:flex; align-items:center; gap:7px }
+.legend i { width:9px; height:9px; border-radius:50%; background:var(--text-secondary) }
+.legend .area { width:18px; height:12px; border-radius:3px; background:color-mix(in srgb,var(--accent) 24%,transparent) }
+.legend .out { background:var(--danger) }
+.day-head select { width:auto; max-width:100%; min-height:var(--control-h); padding:0 10px; font:inherit; font-size:14px; color:var(--text); background:var(--surface); border:1px solid var(--control-border); border-radius:8px }
 .day-section { flex:1; display:flex; flex-direction:column }
-.day { flex:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg) }
+.day { flex:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg) }
 .day figure { margin:0; padding:16px 18px 12px; min-width:0; display:flex; flex-direction:column }
 .day figure + figure { border-left:1px solid var(--border) }
-.day figcaption { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; align-items:baseline; font-size:14px }
-.day figcaption > span { white-space:nowrap }
-.day figcaption > small { text-align:right; font-size:13px; color:var(--text-secondary) }
-.day b { grid-column:1/-1; font-size:18px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.day figcaption { display:grid; gap:2px; font-size:14px }
+.day figcaption > small { font-size:13px; color:var(--text-secondary) }
+.day b { font-size:16px; white-space:nowrap }
 .day b small { font-size:13px; font-weight:400; color:var(--text-secondary) }
-.bars { position:relative; flex:1; min-height:110px; margin-top:10px; border-bottom:1px solid var(--border) }
-.bars i { position:absolute; left:0; right:0 }
-.bars .band { background:var(--accent-soft); display:flex; flex-direction:column; justify-content:space-between; padding:1px 5px }
-.today .band small { font-size:12px; line-height:1.2; font-style:normal; color:var(--text-muted) }
-.bars span { position:absolute; top:0; bottom:0; width:calc(100% / 24) }
-.bars span:hover { background:var(--surface-hover) }
-.bars span i { left:18%; right:18%; min-height:6px; margin-bottom:-3px; border-radius:3px }
-.axis { display:flex; justify-content:space-between; margin-top:4px; font-size:12px; color:var(--text-muted) }
 .more { display:inline-flex; align-items:center; min-height:44px; font-size:13px }
 @media(max-height:900px) { .scene { width:min(100%,250px); margin-inline:auto } }
 @media(max-width:1099px) {
   .board { grid-template-columns:minmax(0,1fr) }
   .side { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .scene { display:none }
-  .day figcaption { grid-template-columns:minmax(0,1fr) }
-  .day figcaption > small { text-align:left }
 }
 @media(max-width:759px) {
-  .shell-page.today { padding-inline:20px }
   .day,.side { grid-template-columns:minmax(0,1fr) }
   .day figure + figure { border-left:0; border-top:1px solid var(--border) }
-  .day figcaption { grid-template-columns:minmax(0,1fr) auto }
-  .bars { flex:none; height:72px; min-height:0 }
+  .legend { margin-left:0 }
 }
 </style>

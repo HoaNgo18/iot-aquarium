@@ -15,9 +15,9 @@ export const SENSITIVITY = {
 export const SETTING_LABELS = {
   temperature_min_c: 'Nhiệt độ tối thiểu', temperature_max_c: 'Nhiệt độ tối đa', temperature_preset: 'Nhóm cá',
   ph_min: 'pH tối thiểu', ph_max: 'pH tối đa', clear_min_pct: 'Ngưỡng Hơi đục', cloudy_below_pct: 'Ngưỡng Đục',
-  clear_recovery_above_pct: 'Ngưỡng về Trong', cloudy_recovery_above_pct: 'Ngưỡng thoát Đục', auto_hysteresis: 'Tự đặt ngưỡng thoát',
-  alert_after_seconds: 'Thời gian cảnh báo độ trong', sensor_timeout_minutes: 'Thời gian chờ cảm biến',
-  sensitivity: 'Độ nhạy', median_window: 'Số mẫu trung vị', ema_seconds: 'Thời gian EMA',
+  clear_recovery_above_pct: 'Mức trở lại “Trong”', cloudy_recovery_above_pct: 'Mức hết “Đục”', auto_hysteresis: 'Tự chọn mức hết đục',
+  alert_after_seconds: 'Chờ trước khi báo nước đục', sensor_timeout_minutes: 'Chờ trước khi báo lỗi đầu dò',
+  sensitivity: 'Độ nhạy', median_window: 'Số lần đo gộp lại', ema_seconds: 'Thời gian làm mượt',
   reference_mv: 'Mốc nước sạch', water_changed: 'Thay nước',
 };
 export function autoRecovery(values) {
@@ -43,10 +43,10 @@ export function validateSettings(values) {
     errors.clear_min_pct = errors.cloudy_below_pct;
   }
   if (!(values.cloudy_below_pct < values.cloudy_recovery_above_pct && values.cloudy_recovery_above_pct < values.clear_min_pct)) {
-    errors.cloudy_recovery_above_pct = 'Ngưỡng thoát Đục phải nằm giữa ngưỡng Đục và Hơi đục.';
+    errors.cloudy_recovery_above_pct = 'Mức hết “Đục” phải nằm giữa ngưỡng Đục và Hơi đục.';
   }
   if (!(values.clear_min_pct < values.clear_recovery_above_pct && values.clear_recovery_above_pct <= 100)) {
-    errors.clear_recovery_above_pct = 'Ngưỡng về Trong phải cao hơn ngưỡng Hơi đục, tối đa 100%.';
+    errors.clear_recovery_above_pct = 'Mức trở lại “Trong” phải cao hơn ngưỡng Hơi đục, tối đa 100%.';
   }
   if (!Number.isInteger(values.median_window) || values.median_window % 2 !== 1) errors.median_window = 'Nhập số lẻ từ 1 đến 61.';
   if (!Number.isInteger(values.alert_after_seconds)) errors.alert_after_seconds = 'Nhập thời gian hợp lệ.';

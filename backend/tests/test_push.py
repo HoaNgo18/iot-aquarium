@@ -206,3 +206,15 @@ def test_sender_handles_service_responses_without_real_network():
     assert kwargs["requests_session"].max_redirects == 0
     assert kwargs["ttl"] == 300
     assert kwargs["subscription_info"] == SUB
+
+
+@pytest.mark.parametrize("alert_type, wait", [("sensor_error_ph", 60), ("temperature", 0)])
+def test_sensor_alerts_wait_like_telegram(store, alert_type, wait):
+    client, sessions = store
+    assert client.post(PUSH + "subscribe", json=SUB).status_code == 204
+    before = datetime.now(timezone.utc)
+    with sessions.begin() as db:
+        apply_decision(db, "tank-a", AlertDecision(alert_type, True, "critical", "x"), before)
+    with sessions() as db:
+        due = db.scalar(select(PushJob.due_at)).replace(tzinfo=timezone.utc)
+    assert timedelta(seconds=wait) <= due - before < timedelta(seconds=wait + 10)

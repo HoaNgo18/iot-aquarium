@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Alert
+from app.security import SESSION_COOKIE
 from app.topics import TOPIC_PATTERN
 
 
@@ -23,6 +24,7 @@ class RealtimeHub:
     def __init__(self) -> None:
         self._connections: dict[WebSocket, str | None] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._ended: dict[WebSocket, int] = {}
 
     def bind_running_loop(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -39,6 +41,20 @@ class RealtimeHub:
 
     def disconnect(self, websocket: WebSocket) -> None:
         self._connections.pop(websocket, None)
+        self._ended.pop(websocket, None)
+
+    def end_session(self, token: str | None, code: int) -> None:
+        """Stop sending to sockets opened with this cookie; they are closed with `code` on their next ping.
+
+        Logout only deletes the browser's cookie, so checking the old cookie again cannot notice it.
+        """
+        for websocket in list(self._connections):
+            if token and websocket.cookies.get(SESSION_COOKIE) == token:
+                self._connections.pop(websocket, None)
+                self._ended[websocket] = code
+
+    def ended_code(self, websocket: WebSocket) -> int | None:
+        return self._ended.get(websocket)
 
     async def broadcast(self, event: dict[str, Any]) -> None:
         failed: list[WebSocket] = []

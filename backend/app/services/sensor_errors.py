@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.models import SensorHealthState, Device, Alert
 from app.domain.sensor_health import SENSOR_LABELS, health_for, missing_confirmed
 from app.domain.alert_rules import AlertDecision
+from app.domain.clock import latest_believable
 from app.repositories.alerts import apply_decision
 from app.services.device_settings import effective_settings
 
@@ -60,7 +61,8 @@ def check_sensor_timeouts(session_factory, now=None):
             states = list(session.scalars(select(SensorHealthState).where(SensorHealthState.device_id == device_id)))
             # Total loss of telemetry is a device connection issue, not three broken probes.
             last_contact = max([utc(state.last_sample_at) for state in states] +
-                               ([utc(device.last_seen_at)] if device.last_seen_at else []))
+                               ([utc(device.last_seen_at)] if device.last_seen_at
+                                and utc(device.last_seen_at) <= latest_believable(now) else []))
             if device.connectivity == "offline" or (now - last_contact).total_seconds() >= max(60, settings.sensor_timeout_minutes * 60):
                 device.connectivity = "offline"
                 suspend_sensor_errors(session, device_id, now)

@@ -17,6 +17,7 @@ export function createSession() {
   })
   let generation = 0
   let refreshing: Promise<void> | null = null
+  let tankFailures = 0, reminderFailures = 0
   let controller = new AbortController()
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
   function notify(message: string) {
@@ -29,8 +30,11 @@ export function createSession() {
     state.tanksError = state.remindersError = state.alertsError = state.notice = ''
     state.loadingTanks = state.loadingReminders = state.loadingAlerts = false
     state.loadedTanks = state.loadedReminders = false
+    tankFailures = reminderFailures = 0
     clearTimeout(noticeTimer)
   }
+  // A single lost request is normal on Wi-Fi: keep showing the last data and only report it when it lasts.
+  const failed = (count: number, loaded: boolean, force: boolean) => force || !loaded || count >= 3
   function expire() {
     const hadUser = Boolean(state.user)
     clear(); state.expired = hadUser || state.expired; state.checking = false
@@ -48,7 +52,7 @@ export function createSession() {
           try {
             const tanks = await api<Tank[]>('/tanks', { signal })
             if (!valid()) return
-            state.tanks = tanks; state.tanksError = ''; state.loadedTanks = true; state.loadingAlerts = true
+            state.tanks = tanks; state.tanksError = ''; tankFailures = 0; state.loadedTanks = true; state.loadingAlerts = true
             const alerts = await Promise.allSettled(tanks.map(async tank => {
               const rows = tank.active_alerts ?? await api<AlertRecord[]>(`/devices/${encodeURIComponent(tank.device_id)}/alerts?active_only=true`, { signal })
               return rows.filter(row => !row.ended_at).map(row => ({ ...row, tank_name: tank.name }))
@@ -57,7 +61,7 @@ export function createSession() {
             state.alerts = alerts.flatMap(result => result.status === 'fulfilled' ? result.value : [])
             state.alertsError = alerts.some(result => result.status === 'rejected') ? 'Chưa tải được cảnh báo của một số bể. Vui lòng thử lại.' : ''
           } catch (error) {
-            if (valid()) state.tanksError = (error as Error).message
+            if (valid() && failed(++tankFailures, state.loadedTanks, force)) state.tanksError = (error as Error).message
           } finally {
             if (valid()) state.loadingTanks = state.loadingAlerts = false
           }
@@ -66,9 +70,9 @@ export function createSession() {
           try {
             const rows = await api<Reminder[]>('/reminders', { signal })
             if (!valid()) return
-            state.reminders = rows; state.remindersError = ''; state.loadedReminders = true
+            state.reminders = rows; state.remindersError = ''; reminderFailures = 0; state.loadedReminders = true
           } catch (error) {
-            if (valid()) state.remindersError = (error as Error).message
+            if (valid() && failed(++reminderFailures, state.loadedReminders, force)) state.remindersError = (error as Error).message
           } finally { if (valid()) state.loadingReminders = false }
         })(),
       ])

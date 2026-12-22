@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
 from app.database import get_db
-from app.domain.recurrence import next_due
+from app.domain.recurrence import MAX_DUE, next_due
 from app.models import Reminder, Tank, User
 from app.schemas import UTCResponse
 
@@ -27,7 +27,7 @@ class ReminderCreate(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     tank_id: int | None = None
     repeat: Repeat = "none"
-    due_date: date
+    due_date: date = Field(le=MAX_DUE)
 
     @field_validator("title")
     @classmethod
@@ -43,7 +43,11 @@ class ReminderUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     tank_id: int | None = None
     repeat: Repeat | None = None
-    due_date: date | None = None
+    due_date: date | None = Field(default=None, le=MAX_DUE)
+
+
+class ReminderComplete(BaseModel):
+    due_date: date | None = None  # The occurrence the person saw.
 
 
 class ReminderResponse(UTCResponse):
@@ -56,8 +60,13 @@ class ReminderResponse(UTCResponse):
     tank_name: str | None = None
     repeat: str
     due_date: date
+    repeat_day: int | None
     done_at: datetime | None
     last_done_at: datetime | None
+
+
+def _repeat_day(repeat: str, due_date: date) -> int | None:
+    return due_date.day if repeat == "monthly" else None
 
 
 def _check_tank(db: Session, user: User, tank_id: int | None) -> Tank | None:
@@ -94,7 +103,7 @@ def list_reminders(user: User = Depends(current_user), db: Session = Depends(get
 def create_reminder(body: ReminderCreate, user: User = Depends(current_user), db: Session = Depends(get_db)) -> ReminderResponse:
     _check_tank(db, user, body.tank_id)
     item = Reminder(owner_id=user.id, tank_id=body.tank_id, title=body.title, note=(body.note or "").strip() or None,
-                    repeat=body.repeat, due_date=body.due_date)
+                    repeat=body.repeat, due_date=body.due_date, repeat_day=_repeat_day(body.repeat, body.due_date))
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -116,24 +125,34 @@ def update_reminder(reminder_id: int, body: ReminderUpdate, user: User = Depends
         item.title = title
     if "note" in fields:
         item.note = (fields["note"] or "").strip() or None
-    if fields.get("repeat"):
+    # The form always sends repeat and due_date, so only a real change counts.
+    repeat_changed = bool(fields.get("repeat")) and fields["repeat"] != item.repeat
+    due_changed = bool(fields.get("due_date")) and fields["due_date"] != item.due_date
+    if repeat_changed:
         item.repeat = fields["repeat"]
-    if fields.get("due_date"):
+    if due_changed:
         item.due_date = fields["due_date"]
         item.done_at = None
+    if repeat_changed or due_changed:
+        item.repeat_day = _repeat_day(item.repeat, item.due_date)
     db.commit()
     return _response(db, item)
 
 
 @router.post("/{reminder_id}/complete", response_model=ReminderResponse)
-def complete_reminder(reminder_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> ReminderResponse:
+def complete_reminder(reminder_id: int, body: ReminderComplete | None = None, user: User = Depends(current_user),
+                      db: Session = Depends(get_db)) -> ReminderResponse:
     item = _owned(db, user, reminder_id)
+    # A second tab or a double click: that occurrence is already completed.
+    if body and body.due_date and (body.due_date != item.due_date or item.done_at is not None):
+        return _response(db, item)
     now = datetime.now(timezone.utc)
     item.last_done_at = now
     if item.repeat == "none":
         item.done_at = now
     else:
-        item.due_date = next_due(item.due_date, item.repeat, today_vn())
+        item.repeat_day = item.repeat_day or _repeat_day(item.repeat, item.due_date)
+        item.due_date = next_due(item.due_date, item.repeat, today_vn(), item.repeat_day)
         item.done_at = None
     db.commit()
     return _response(db, item)

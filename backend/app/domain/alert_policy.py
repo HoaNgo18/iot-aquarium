@@ -74,6 +74,7 @@ def advance(state: ConditionState, *, metric: str, measured_at: datetime,
             safe = value < thresholds.turbidity_warning_pct if margin == 0 else value <= thresholds.turbidity_warning_pct-margin
         else:
             low, high = ((thresholds.temperature_min_c, thresholds.temperature_max_c) if metric == "temperature" else (thresholds.ph_min, thresholds.ph_max))
+            margin = min(margin, (high-low)/4)  # A narrow range must keep room to recover in.
             safe = low+margin <= value <= high-margin
         result = dict(severity=decision.severity, message=decision.message)
     if not state.active:
