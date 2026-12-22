@@ -1,12 +1,14 @@
 """Load recent samples, run the water analysis, and open forecast warnings."""
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.domain.advice import (ISSUES, NAMES, CareAction, event_text, forecast_text, rate, suggestions)
+from app.domain.advice import (ISSUES, NAMES, CareAction, event_text, forecast_text, matching_care, rate,
+                               suggestions)
 from app.domain.alert_rules import AlertDecision
 from app.domain.early_warning import WarningState, advance_warning
 from app.domain.water_analysis import DEFAULT_CONFIG, METRICS, Analysis, Limits, MetricAnalysis, Sample, analyze
@@ -60,38 +62,110 @@ def metric_summary(metric: str, item: MetricAnalysis) -> str:
     return f"Đang {rate(metric, item.slope_per_hour)}, chưa có dấu hiệu chạm ngưỡng trong 2 giờ tới."
 
 
+def stale_after_seconds() -> float:
+    return max(60, 3 * get_settings().alert_sample_seconds)
+
+
+def _explained_moves_removed(analysis: Analysis, care: list[CareAction]) -> Analysis:
+    """A jump the owner already logged (cleaning, recalibration) is not a probe fault."""
+    unexplained = {e.steps[0].metric for e in analysis.events if e.kind == "single" and not matching_care(e, care)}
+    metrics = {m: replace(item, issues=tuple(i for i in item.issues if i != "moved" or m in unexplained))
+               for m, item in analysis.metrics.items()}
+    return replace(analysis, metrics=metrics)
+
+
+def _outside_text(session: Session, device_id: str, metric: str, value: float) -> str:
+    settings, _ = effective_settings(session, device_id)
+    low, high = {"temperature": (settings.temperature_min_c, settings.temperature_max_c),
+                 "ph": (settings.ph_min, settings.ph_max), "clarity": (settings.cloudy_below_pct, None)}[metric]
+    side, limit = ("cao hơn", high) if high is not None and value > high else ("thấp hơn", low)
+    unit = {"temperature": " °C", "ph": "", "clarity": "%"}[metric]
+    return f"{NAMES[metric]} đang {side} ngưỡng {f'{limit:g}'.replace('.', ',')}{unit}"
+
+
+def _names(metrics: list[str]) -> str:
+    return " và ".join(NAMES[m] if m == "ph" else NAMES[m].lower() for m in metrics)
+
+
 def build_insights(session: Session, tank: Tank, now: datetime | None = None) -> dict:
+    """One verdict for the web and Telegram. Open alerts come first, so it never contradicts them."""
     now = now or datetime.now(timezone.utc)
     analysis = analyze_device(session, tank.device_id, now)
+    device = session.get(Device, tank.device_id)
+    if analysis.at is None or device is None or device.connectivity != "online":
+        connection = "offline"
+    else:
+        connection = "stale" if (now - analysis.at).total_seconds() > stale_after_seconds() else "live"
+    if connection != "live":
+        headline = ("Chưa nhận được số đo nào" if analysis.at is None else
+                    "Thiết bị mất kết nối, chưa đánh giá được nước" if connection == "offline" else
+                    "Chưa có số đo mới để đánh giá bể")
+        return {
+            "at": analysis.at, "connection": connection, "level": "unknown", "headline": headline, "focus": None,
+            "alert_id": None, "coverage_pct": round(100 * analysis.coverage), "events": [], "advice": [],
+            "metrics": {m: {"current": None, "trend": "unknown", "slope_per_hour": None, "outside": False, "reliable": True,
+                            "issues": [], "summary": "Chưa có số đo mới.", "forecast": None} for m in METRICS},
+        }
+
     care = recent_care(session, tank, now - HISTORY - timedelta(hours=1), now)
-    stale = analysis.at is None or (now - analysis.at).total_seconds() > DEFAULT_CONFIG.fresh_s
+    analysis = _explained_moves_removed(analysis, care)
     metrics = analysis.metrics
-    outside = [m for m in METRICS if metrics[m].outside and metrics[m].reliable]
-    predicted = [m for m in METRICS if metrics[m].forecast]
+    alerts = {{"turbidity": "clarity"}.get(a.alert_type, a.alert_type): a.id for a in session.scalars(
+        select(Alert).where(Alert.device_id == tank.device_id, Alert.ended_at.is_(None)))}
+    confirmed = [m for m in METRICS if m in alerts and metrics[m].outside]
+    recovering = [m for m in METRICS if m in alerts and not metrics[m].outside]
+    silent = [m for m in METRICS if f"sensor_error_{m}" in alerts]
+    predicted = sorted((m for m in METRICS if metrics[m].forecast), key=lambda m: metrics[m].forecast.eta_s)
     doubtful = [m for m in METRICS if metrics[m].issues]
-    if stale:
-        level, headline = "unknown", "Chưa có số đo mới để đánh giá bể"
-    elif outside:
-        level, headline = "act", f"{' và '.join(NAMES[m] for m in outside)} đang ngoài ngưỡng"
+    crossing = [m for m in METRICS if metrics[m].outside and m not in alerts]
+    missing = [m for m in METRICS if metrics[m].current is None]
+
+    focus, alert_id = [], None
+    if confirmed:
+        focus, level = confirmed, "act"
+        headline = ". ".join(_outside_text(session, tank.device_id, m, metrics[m].current) for m in confirmed)
+        alert_id = alerts[confirmed[0]]
+    elif silent:
+        focus, level, headline = silent, "watch", f"Đầu dò {_names(silent)} không gửi số đo hợp lệ"
+        alert_id = alerts[f"sensor_error_{silent[0]}"]
     elif predicted:
-        first = min(predicted, key=lambda m: metrics[m].forecast.eta_s)
-        level, headline = "watch", forecast_text(first, metrics[first]).rstrip(".")
+        focus, level = predicted, "watch"
+        headline = forecast_text(predicted[0], metrics[predicted[0]]).rstrip(".")
+        alert_id = alerts.get(f"forecast_{predicted[0]}")
     elif doubtful:
-        level, headline = "watch", f"Nên kiểm tra đầu dò {' và '.join(NAMES[m] if m == 'ph' else NAMES[m].lower() for m in doubtful)}"
+        focus, level, headline = doubtful, "watch", f"Nên kiểm tra đầu dò {_names(doubtful)}"
+    elif crossing:
+        focus, level = crossing, "watch"
+        headline = f"{_outside_text(session, tank.device_id, crossing[0], metrics[crossing[0]].current)}. Đang đo thêm để xác nhận"
+    elif recovering:
+        focus, level, alert_id = recovering, "watch", alerts[recovering[0]]
+        headline = (f"Cảnh báo {_names(recovering[:1])} chưa kết thúc" +
+                    (", đang chờ số đo mới" if metrics[recovering[0]].current is None else ", số đo đang trở lại ngưỡng"))
+    elif missing:
+        level, headline = "unknown", f"Chưa có số đo {_names(missing)}"
     elif all(metrics[m].trend == "unknown" for m in METRICS):
         level, headline = "unknown", "Đang thu thập số đo để nhận biết xu hướng"
     else:
         level, headline = "ok", "Chưa có dấu hiệu bất thường"
+
     advice = []
-    if not stale:
-        for metric in dict.fromkeys(outside + predicted + doubtful):
-            item = metrics[metric]
-            direction = item.forecast.direction if item.forecast else _side(session, tank.device_id, metric, item)
-            advice += [{"metric": metric, "cause": s.cause, "evidence": s.evidence, "check": s.check}
-                       for s in suggestions(metric, direction, analysis, care)[:2]]
+    for metric in focus:
+        item = metrics[metric]
+        if metric in silent:
+            advice.append({"metric": metric, "cause": "Đầu dò tuột dây, bám bẩn hoặc hỏng",
+                           "evidence": "Thiết bị vẫn kết nối nhưng đầu dò này không có số đo hợp lệ.",
+                           "check": "Cắm chặt lại dây, lau nhẹ đầu dò rồi xem số đo có trở lại không."})
+            continue
+        if item.current is None or not (item.outside or item.forecast or item.issues):
+            continue
+        direction = item.forecast.direction if item.forecast else _side(session, tank.device_id, metric, item)
+        advice += [{"metric": metric, "cause": s.cause, "evidence": s.evidence, "check": s.check}
+                   for s in suggestions(metric, direction, analysis, care, common_cause=False)[:2]]
     return {
-        "at": analysis.at, "level": level, "headline": headline, "coverage_pct": round(100 * analysis.coverage),
-        "metrics": {m: _metric(m, metrics[m], analysis.at, stale) for m in METRICS},
+        "at": analysis.at, "connection": connection, "level": level, "headline": headline,
+        "focus": focus[0] if focus else None, "alert_id": alert_id,
+        "coverage_pct": round(100 * analysis.coverage),
+        "metrics": {m: _metric(m, metrics[m], analysis.at) for m in METRICS},
         "events": [{"at": e.at, "kind": e.kind, "text": event_text(e, care)} for e in reversed(analysis.events)],
         "advice": advice,
     }
@@ -106,12 +180,12 @@ def _side(session: Session, device_id: str, metric: str, item: MetricAnalysis) -
     return "up" if item.current > (low + high) / 2 else "down"
 
 
-def _metric(metric: str, item: MetricAnalysis, at: datetime | None, stale: bool) -> dict:
-    forecast = None if stale else item.forecast
+def _metric(metric: str, item: MetricAnalysis, at: datetime) -> dict:
+    forecast = item.forecast
     return {
-        "current": None if stale else item.current, "trend": "unknown" if stale else item.trend,
-        "slope_per_hour": None if stale else item.slope_per_hour, "reliable": item.reliable,
-        "issues": list(item.issues), "summary": "Chưa có số đo mới." if stale else metric_summary(metric, item),
+        "current": item.current, "trend": item.trend, "slope_per_hour": item.slope_per_hour,
+        "outside": item.outside, "reliable": item.reliable,
+        "issues": list(item.issues), "summary": metric_summary(metric, item),
         "forecast": forecast and {
             "limit": forecast.limit, "direction": forecast.direction, "at": at + timedelta(seconds=forecast.eta_s),
             "earliest_at": at + timedelta(seconds=forecast.eta_low_s), "latest_at": at + timedelta(seconds=forecast.eta_high_s)},

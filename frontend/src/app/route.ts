@@ -1,13 +1,13 @@
-export type Page = 'incidents' | 'incident' | 'overview' | 'tanks' | 'tank' | 'reminders' | 'notifications' | 'settings' | 'not-found'
+export type Page = 'incidents' | 'incident' | 'overview' | 'tanks' | 'tank' | 'reminders' | 'guide' | 'notifications' | 'settings' | 'not-found'
 export interface Route { page: Page; deviceId?: string; alertId?: number }
 export const PAGE_TITLES: Record<Page, string> = {
-  incidents:'Lịch sử sự cố', incident:'Chi tiết sự cố', overview: 'Tổng quan', tanks: 'Bể của tôi', tank: 'Chi tiết bể', reminders: 'Nhắc việc',
+  incidents:'Lịch sử sự cố', incident:'Chi tiết sự cố', overview: 'Tổng quan', tanks: 'Bể của tôi', tank: 'Chi tiết bể', reminders: 'Nhắc việc', guide: 'Hướng dẫn',
   notifications: 'Thông báo', settings: 'Cài đặt', 'not-found': 'Không tìm thấy trang',
 }
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '').split('?')[0].replace(/\/$/, '') || '/'
   if (path === '/' || path === '/overview') return { page: 'overview' }
-  for (const page of ['tanks', 'reminders', 'notifications', 'settings'] as const) {
+  for (const page of ['tanks', 'reminders', 'guide', 'notifications', 'settings'] as const) {
     if (path === `/${page}`) return { page }
   }
   if(path==='/incidents')return {page:'incidents'}

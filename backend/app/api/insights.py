@@ -28,6 +28,7 @@ class MetricInsight(BaseModel):
     current: float | None
     trend: Literal["up", "down", "stable", "unknown"]
     slope_per_hour: float | None
+    outside: bool
     reliable: bool
     issues: list[str]
     summary: str
@@ -51,6 +52,9 @@ class InsightsResponse(UTCResponse):
     at: datetime | None
     level: Literal["ok", "watch", "act", "unknown"]
     headline: str
+    connection: Literal["live", "stale", "offline"]
+    focus: str | None
+    alert_id: int | None
     coverage_pct: int
     metrics: dict[str, MetricInsight]
     events: list[EventInsight]

@@ -1,6 +1,6 @@
 # AquaSense frontend
 
-Vue 3, TypeScript và Vite. Khung ứng dụng gồm đăng nhập, Tổng quan, Bể của tôi, Nhắc việc, Thông báo và Cài đặt. Trang chi tiết bể nhúng dashboard đo trực tiếp hiện có.
+Vue 3, TypeScript và Vite. Khung ứng dụng gồm đăng nhập, Tổng quan, Bể của tôi, Nhắc việc, Hướng dẫn, Thông báo và Cài đặt. Trang chi tiết bể nhúng dashboard đo trực tiếp hiện có.
 
 ## Chạy thử
 
@@ -22,9 +22,9 @@ npm test
 npm run build
 ```
 
-Vite/Nginx chuyển `/api` và `/ws` tới backend. Phiên đăng nhập dùng cookie httpOnly cùng origin. Không lưu mật khẩu hoặc token trong localStorage; chỉ lưu lựa chọn giao diện, trạng thái thanh bên và bể đang chọn (`aquasense-overview-tank`).
+Vite/Nginx chuyển `/api` và `/ws` tới backend. Phiên đăng nhập dùng cookie httpOnly cùng origin. Không lưu mật khẩu hoặc token trong localStorage; chỉ lưu lựa chọn giao diện và trạng thái thanh bên.
 
-Tổng quan hiển thị mô hình bể cá lớn của bể đang chọn, kèm một dòng số đo ngắn. Các chức năng quản lý và biểu đồ chi tiết nằm ở Bể của tôi. Biểu đồ tải riêng mỗi 60 giây, huỷ yêu cầu khi đổi bể. Phần giới thiệu dự án nằm trên trang đăng nhập.
+Tổng quan trả lời “có gì cần để ý, hôm nay có gì thay đổi”: một câu tình trạng, xu hướng 24 giờ của ba chỉ số, sự kiện trong 24 giờ và việc trong 7 ngày tới. Trang này không lặp lại số đo hiện tại; số đo và quản lý từng bể nằm ở Bể của tôi. Cảnh báo cùng loại đã kết thúc được gộp thành một dòng. Xu hướng tải lại mỗi 60 giây, sự kiện mỗi 30 giây. Phần giới thiệu dự án nằm trên trang đăng nhập.
 
 ## Cấu trúc
 

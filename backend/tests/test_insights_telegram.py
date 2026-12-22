@@ -52,15 +52,16 @@ def store():
     engine.dispose()
 
 
-def fill(sessions, ph, hours=6.5, until=NOW, step=30):
+def fill(sessions, ph, hours=6.5, until=None, step=30, **values):
+    until = until or datetime.now(timezone.utc)
     count = int(hours * 3600 / step)
     with sessions.begin() as db:
         for i in range(count):
             at = until - timedelta(seconds=(count - 1 - i) * step)
             value = ph((count - 1 - i) * step / 3600) + 0.02 * (-1) ** i
-            db.add(Telemetry(device_id="one", sequence=i + 1, measured_at=at, temperature_c=27 + 0.06 * (i % 2), ph=value,
-                             ph_mv=1200 + 170 * value + i % 3, turbidity_mv=1400 + i % 5, turbidity_reference_mv=1500,
-                             signal_strength_dbm=-50, sensor_status="normal"))
+            db.add(Telemetry(**{**dict(device_id="one", sequence=i + 1, measured_at=at, temperature_c=27 + 0.06 * (i % 2), ph=value,
+                                       ph_mv=1200 + 170 * value + i % 3, turbidity_mv=1400 + i % 5, turbidity_reference_mv=1500,
+                                       signal_strength_dbm=-50, sensor_status="normal"), **values}))
 
 
 def link(client, sessions, chat=77):
@@ -96,9 +97,10 @@ def test_insights_predict_and_open_one_forecast_alert(store):
     assert data["advice"][0]["metric"] == "ph" and "giảm" in data["advice"][0]["evidence"]
     assert client.get("/api/v1/tanks/2/insights").status_code == 404
 
-    assert check_forecasts(sessions, NOW - timedelta(minutes=5)) == []
-    assert check_forecasts(sessions, NOW) == ["one"]
-    assert check_forecasts(sessions, NOW + timedelta(seconds=10)) == []
+    now = datetime.now(timezone.utc)
+    assert check_forecasts(sessions, now - timedelta(minutes=5)) == []
+    assert check_forecasts(sessions, now) == ["one"]
+    assert check_forecasts(sessions, now + timedelta(seconds=10)) == []
     with sessions() as db:
         row = db.scalar(select(Alert))
         assert row.alert_type == "forecast_ph" and row.threshold_low == 6.5 and row.threshold_high is None
@@ -108,7 +110,7 @@ def test_insights_predict_and_open_one_forecast_alert(store):
     assert detail["metric"] == "ph" and detail["category"] == "water"
     with sessions.begin() as db:  # The real crossing replaces the prediction.
         alert(db)
-    assert check_forecasts(sessions, NOW + timedelta(seconds=20)) == ["one"]
+    assert check_forecasts(sessions, now + timedelta(seconds=20)) == ["one"]
     with sessions() as db:
         assert db.get(Alert, row.id).ended_at is not None
 
@@ -121,6 +123,62 @@ def test_insights_stale_empty_and_care_match(store):
     with sessions.begin() as db:
         db.add(CareLog(owner_id=1, tank_id=1, action="recalibrate", performed_at=NOW - timedelta(hours=2)))
     assert "hiệu chuẩn lại bạn đã ghi" in client.get("/api/v1/tanks/1/insights").json()["events"][0]["text"]
+
+
+def insights(client):
+    return client.get("/api/v1/tanks/1/insights").json()
+
+
+def test_offline_device_gets_no_verdict(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 9.1)
+    with sessions.begin() as db:
+        alert(db)
+    data = insights(client)
+    assert data["level"] == "act" and "cao hơn ngưỡng 8,5" in data["headline"]
+    assert data["focus"] == "ph" and data["alert_id"] and data["metrics"]["ph"]["outside"]
+    with sessions.begin() as db:
+        db.get(Device, "one").connectivity = "offline"
+    data = insights(client)
+    assert (data["level"], data["connection"]) == ("unknown", "offline") and "mất kết nối" in data["headline"]
+    assert not data["advice"] and not data["events"] and all(m["current"] is None for m in data["metrics"].values())
+
+
+def test_probe_settling_in_a_glass_is_not_explained_as_water_chemistry(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 9.2 - 7 * ago, hours=0.75)
+    with sessions.begin() as db:
+        alert(db)
+    data = insights(client)
+    assert data["metrics"]["ph"]["issues"] == ["unsettled"] and data["metrics"]["ph"]["forecast"] is None
+    assert [a["cause"] for a in data["advice"]] == ["Đầu dò chưa ổn định"]
+
+
+def test_few_samples_wait_for_confirmation_and_name_no_cause(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 9.1, hours=0.05)
+    data = insights(client)
+    assert data["level"] == "watch" and "Đang đo thêm" in data["headline"] and data["advice"] == []
+
+
+def test_dead_probe_is_never_reported_as_fine(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 7.3, temperature_c=None)
+    data = insights(client)
+    assert data["level"] == "unknown" and "nhiệt độ" in data["headline"]
+    with sessions.begin() as db:
+        alert(db, "sensor_error_temperature")
+    data = insights(client)
+    assert data["level"] == "watch" and data["focus"] == "temperature" and "dây" in data["advice"][0]["check"]
+
+
+def test_logged_recalibration_is_not_a_probe_fault(store):
+    client, sessions = store
+    fill(sessions, lambda ago: 7.6 if ago < 2 else 7.0)
+    assert "kiểm tra đầu dò pH" in insights(client)["headline"]
+    with sessions.begin() as db:
+        db.add(CareLog(owner_id=1, tank_id=1, action="recalibrate", performed_at=datetime.now(timezone.utc) - timedelta(hours=2)))
+    assert insights(client)["level"] == "ok"
 
 
 def test_link_status_options_and_privacy(store):
@@ -180,7 +238,7 @@ def test_short_outage_and_direct_close_send_nothing_misleading(store):
     with sessions.begin() as db:
         alert(db, "offline", False)
         suspend_sensor_errors(db, "one", datetime.now(timezone.utc))
-    assert ["đã đo lại được" in item[1] for item in deliver(sessions)] == [True]
+    assert ["đã đo lại được" in item[1] for item in deliver(sessions)] == []  # The probe did not recover
     with sessions.begin() as db:
         db.scalar(select(TelegramMessage).where(TelegramMessage.status == "pending")).due_at = NOW - timedelta(minutes=1)
     assert deliver(sessions) == []

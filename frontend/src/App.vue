@@ -11,6 +11,7 @@ import OverviewView from './views/OverviewView.vue'
 import TanksView from './views/TanksView.vue'
 import TankDetailView from './views/TankDetailView.vue'
 import RemindersView from './views/RemindersView.vue'
+import GuideView from './views/GuideView.vue'
 import NotificationsView from './views/NotificationsView.vue'
 import IncidentDetailView from './views/IncidentDetailView.vue'
 import IncidentHistoryView from './views/IncidentHistoryView.vue'
@@ -59,6 +60,7 @@ onBeforeUnmount(() => {
         <TankDetailView v-else-if="route.page === 'tank'" :key="route.deviceId" :device-id="route.deviceId!" />
         <IncidentDetailView v-else-if="route.page==='incident'" :key="hash" :device-id="route.deviceId!" :alert-id="route.alertId!"/><IncidentHistoryView v-else-if="route.page==='incidents'"/>
         <RemindersView v-else-if="route.page === 'reminders'" />
+        <GuideView v-else-if="route.page === 'guide'" />
         <NotificationsView v-else-if="route.page === 'notifications'" />
         <SettingsView v-else-if="route.page === 'settings'" />
         <div v-else class="shell-page shell-empty"><h1>Không tìm thấy trang</h1><a href="#/" class="shell-button">Về Tổng quan</a></div>

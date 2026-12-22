@@ -1,3 +1,7 @@
+import { ACTIONS, chartSegments, incidentHref, type CareLog } from './incidents.ts'
+import { tankHref } from './route.ts'
+import type { MetricKey } from './insights.ts'
+import type { AlertRecord } from '../types/monitoring.ts'
 import type { Tank, TankAlert } from './types.ts'
 
 export interface SparkSample {measured_at:string;[key:string]:unknown}
@@ -46,4 +50,49 @@ export function prioritizeAlerts(alerts: TankAlert[]) {
   return alerts.filter(a => !a.ended_at).sort((a, b) =>
     Number(b.severity === 'critical') - Number(a.severity === 'critical') ||
     Number(!!a.acknowledged_at) - Number(!!b.acknowledged_at) || b.id - a.id)
+}
+
+export const DAY = 86400000
+/** Smallest height of a day chart, so that sensor noise does not look like a real swing. */
+const MIN_SPAN: Record<MetricKey, number> = { temperature: 2, ph: 0.6, clarity: 20 }
+const FIELD: Record<MetricKey, string> = { temperature: 'temperature_c', ph: 'ph', clarity: 'clarity_pct' }
+
+/** The last 24 hours of one metric, drawn in a 100 x 100 box. Null when there is nothing to draw. */
+export function dayTrend(rows: Record<string, any>[], metric: MetricKey, low: number | null, high: number | null, now: number) {
+  const segments = chartSegments(rows, FIELD[metric]), values = segments.flat().map(point => point.value)
+  if (!values.length) return null
+  const min = Math.min(...values), max = Math.max(...values)
+  const span = Math.max(max - min, MIN_SPAN[metric]) * 1.2, floor = (min + max - span) / 2
+  const x = (time: number) => Math.min(100, Math.max(0, (time - now + DAY) / DAY * 100))
+  const y = (value: number) => 100 - (value - floor) / span * 100
+  return {
+    min, max,
+    outside: values.some(value => (low != null && value < low) || (high != null && value > high)),
+    limits: [low, high].filter((value): value is number => value != null && value >= floor && value <= floor + span).map(value => ({ value, y: y(value) })),
+    // A lone sample still gets a visible dash.
+    path: segments.map(part => part.map((point, i) => `${i ? 'L' : 'M'}${x(point.time).toFixed(2)},${y(point.value).toFixed(2)}`).join(' ') + (part.length === 1 ? 'h0.6' : '')).join(' '),
+  }
+}
+
+/** Hours that really have samples; gaps over ten minutes do not count. */
+export function coveredHours(rows: { measured_at: string }[]) {
+  const times = rows.map(row => Date.parse(row.measured_at)).filter(Number.isFinite).sort((a, b) => a - b)
+  return times.reduce((sum, time, i) => sum + (i && time - times[i - 1] <= 600000 ? time - times[i - 1] : 0), 0) / 3600000
+}
+
+export interface DayEvent { key: string; at: number; tank: Tank; count: number; href: string; alert?: AlertRecord; title?: string }
+/** What happened in the last 24 hours, newest first. Repeats of one closed alert become a single row. */
+export function dayEvents(items: { tank: Tank; alerts: AlertRecord[]; logs: CareLog[] }[], now: number): DayEvent[] {
+  const since = now - DAY, rows = new Map<string, DayEvent>()
+  for (const { tank, alerts, logs } of items) {
+    for (const alert of [...alerts].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))) {
+      if (alert.ended_at && Date.parse(alert.ended_at) < since) continue
+      const key = alert.ended_at ? `${tank.id}-${alert.alert_type}` : `alert-${alert.id}`, seen = rows.get(key)
+      if (seen) { seen.count++; seen.href = '#/incidents' }
+      else rows.set(key, { key, at: Date.parse(alert.started_at), tank, count: 1, href: incidentHref(tank.device_id, alert.id), alert })
+    }
+    for (const log of logs) if (Date.parse(log.performed_at) >= since)
+      rows.set(`log-${log.id}`, { key: `log-${log.id}`, at: Date.parse(log.performed_at), tank, count: 1, href: tankHref(tank.device_id), title: ACTIONS[log.action] ?? ACTIONS.other })
+  }
+  return [...rows.values()].sort((a, b) => Number(!!b.alert && !b.alert.ended_at) - Number(!!a.alert && !a.alert.ended_at) || b.at - a.at)
 }

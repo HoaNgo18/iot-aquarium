@@ -19,7 +19,7 @@ from app.domain.incidents import category
 from app.domain.sensor_health import SENSOR_LABELS
 from app.models import Alert, Tank, TelegramLink, TelegramMessage
 from app.services.insights import build_insights, explain_incident
-from app.services.sensor_errors import utc
+from app.services.sensor_errors import OFFLINE_SENSOR_MESSAGE, utc
 
 VN = timezone(timedelta(hours=7))
 POLL_SECONDS = 5  # Short enough for a clean shutdown
@@ -107,6 +107,18 @@ def opened_text(tank_name: str, alert: Alert, advice: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def found_later(alert: Alert) -> bool:
+    """Over before anyone could know: found in samples the device sent after an outage."""
+    return alert.ended_at is not None and alert.detected_at is not None and utc(alert.detected_at) > utc(alert.ended_at)
+
+
+def past_text(tank_name: str, alert: Alert) -> str:
+    start, end = (utc(value).astimezone(VN) for value in (alert.started_at, alert.ended_at))
+    until = end.strftime("%H:%M" if start.date() == end.date() else "%H:%M %d/%m")
+    return (f"📋 {tank_name}\nTrong lúc thiết bị mất kết nối, từ {start.strftime('%H:%M %d/%m')} đến {until}:\n"
+            f"{alert.message}\nChuyện này đã kết thúc trước khi có mạng lại.")
+
+
 def closed_text(tank_name: str, alert: Alert) -> str:
     kind = category(alert.alert_type)
     subject = ("Thiết bị đã kết nối lại" if kind == "connectivity"
@@ -135,8 +147,12 @@ def status_text(session: Session, user_id: int) -> str:
 
 def _wanted(session: Session, message: TelegramMessage, alert: Alert, link: TelegramLink) -> bool:
     forecast = alert.alert_type.startswith("forecast_")
+    if message.kind == "opened" and found_later(alert):
+        return True
     if message.kind == "opened":
         return alert.ended_at is None and alert.acknowledged_at is None and (link.notify_forecast or not forecast)
+    if alert.message == OFFLINE_SENSOR_MESSAGE:
+        return False  # Closed because the device went offline, the probe did not recover.
     # Only report recovery for incidents the person was told about. A forecast has no recovery.
     opened = session.get(TelegramMessage, (alert.id, message.user_id, "opened"))
     return link.notify_recovery and not forecast and opened is not None and opened.status == "sent"
@@ -156,7 +172,8 @@ def deliver_one(sessions, send=send_message) -> bool:
             message.status = "skipped"
             db.commit()
             return True
-        text = (opened_text(tank.name, alert, explain_incident(db, tank, alert)) if message.kind == "opened"
+        text = (past_text(tank.name, alert) if message.kind == "opened" and found_later(alert)
+                else opened_text(tank.name, alert, explain_incident(db, tank, alert)) if message.kind == "opened"
                 else closed_text(tank.name, alert))
         url = f"{get_settings().app_public_url.rstrip('/')}/#/incidents/{alert.device_id}/{alert.id}"
         chat_id = link.chat_id

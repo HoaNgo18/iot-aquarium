@@ -150,21 +150,6 @@
             <p id="chart-gaps" class="chart-gaps" hidden></p>
           </article>
 
-          <article class="panel alerts-panel" aria-labelledby="alerts-title">
-            <div class="panel__header">
-              <div>
-                <span class="section-kicker">SỰ KIỆN</span>
-                <h2 id="alerts-title">Cảnh báo</h2>
-              </div>
-              <span class="alert-count" id="alert-count">0</span>
-            </div>
-            <div class="tabs" role="tablist" aria-label="Loại cảnh báo">
-              <button id="active-tab" role="tab" aria-selected="true" aria-controls="alert-content" data-tab="active">Đang xảy ra</button>
-              <button role="tab" aria-selected="false" aria-controls="alert-content" data-tab="recent">Gần đây</button>
-            </div>
-            <div id="alert-content" class="alert-content" role="tabpanel" aria-labelledby="active-tab"></div>
-            <button type="button" id="all-alerts-button" class="settings-text-button">Xem tất cả →</button>
-          </article>
         </section>
 
       </main>
@@ -194,4 +179,4 @@
       </form>
     </dialog>
     <dialog id="device-info" class="dashboard-dialog" aria-labelledby="device-info-title"><form method="dialog"><h2 id="device-info-title">Kết nối thiết bị</h2><p>WiFi: <strong id="rssi-value">—</strong></p><p id="sensor-health"></p><button class="button button--secondary">Đóng</button></form></dialog>
-    <dialog id="all-alerts" class="dashboard-dialog" aria-labelledby="all-alerts-title"><form method="dialog" class="dialog-heading"><h2 id="all-alerts-title">Tất cả cảnh báo</h2><button class="button button--secondary">Đóng</button></form><div id="all-alerts-content"></div></dialog>
+    <dialog id="all-alerts" class="dashboard-dialog alerts-dialog" aria-labelledby="all-alerts-title"><form method="dialog" class="alerts-dialog__head"><h2 id="all-alerts-title">Cảnh báo</h2><button class="alerts-dialog__close" aria-label="Đóng"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button></form><div id="all-alerts-content" class="alerts-dialog__body" tabindex="-1"></div></dialog>

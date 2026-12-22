@@ -7,13 +7,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user
-from app.config import get_settings
 from app.database import get_db
 from app.models import CareLog, Alert, Reminder, Tank, Threshold, User
 from app.repositories.devices import get_device, get_or_create_device
 from app.repositories.telemetry import get_latest
 from app.schemas import AlertResponse, TelemetryResponse, ThresholdResponse, UTCResponse
 from app.security import check_pairing_code
+from app.services.insights import stale_after_seconds
 
 
 router = APIRouter(prefix="/api/v1/tanks", tags=["tanks"])
@@ -79,7 +79,7 @@ def _response(db: Session, tank: Tank) -> TankResponse:
         last_seen_at=device.last_seen_at if device else None, open_alerts=len(alerts),
         active_alerts=[AlertResponse.model_validate(row) for row in alerts],
         thresholds=ThresholdResponse.model_validate(thresholds) if thresholds else None,
-        stale_after_seconds=max(60, 3 * get_settings().alert_sample_seconds),
+        stale_after_seconds=stale_after_seconds(),
         latest=TelemetryResponse.model_validate(latest) if latest else None,
     )
 

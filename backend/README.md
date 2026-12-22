@@ -98,12 +98,16 @@ việc gửi cũng bị gián đoạn.
 1. Gộp mẫu theo khung thời gian và lấy trung vị để bỏ xung nhiễu.
 2. Tìm bước nhảy. Nhiều chỉ số nhảy cùng lúc thường là thay nước, một chỉ số nhảy riêng thường là đầu dò.
    Số đo dao động mạnh hoặc đứng yên tuyệt đối cũng bị đánh dấu là chưa tin cậy và không dùng để dự báo.
+   Tốc độ vượt mức nước bể có thể đổi (6 °C/giờ, pH 1,0/giờ) được coi là đầu dò chưa ổn định.
 3. Tính xu hướng bằng độ dốc Theil–Sen, chỉ công nhận khi kiểm định Mann–Kendall đủ mạnh.
 4. Khớp đường thẳng và các đường cong bão hòa. Chỉ dự báo khi mọi đường khớp hợp lý đều chạm ngưỡng.
 
 Backend chạy phân tích 5 phút một lần. Cảnh báo sớm mở khi dấu hiệu lặp lại ít nhất 5 phút, đóng khi hết
 dấu hiệu 20 phút hoặc khi số đo đã thật sự vượt ngưỡng (lúc đó cảnh báo thường tiếp quản).
 Tắt bằng `EARLY_WARNING_ENABLED=false`.
+
+Web và bot Telegram dùng chung một kết luận từ `build_insights`: cảnh báo đang mở được ưu tiên trước, và không
+kết luận gì về nước khi thiết bị mất kết nối hoặc số đo đã cũ.
 
 Đánh giá trên dữ liệu tổng hợp, hoặc phát lại file CSV xuất từ web:
 
@@ -112,6 +116,20 @@ cd backend
 python -m app.evaluation.water_analysis_eval --seeds 30 --out ../docs/results
 python -m app.evaluation.water_analysis_eval --csv duong-dan-file.csv
 ```
+
+## Số đo gửi bù sau khi mất mạng
+
+Thiết bị gửi mẫu mới nhất trước, rồi mới gửi các mẫu đã lưu. Mẫu cũ hơn mẫu mới nhất chỉ được lưu, không chạm vào
+cảnh báo đang chạy và không đẩy lên màn hình như giá trị hiện tại.
+
+`services/backfill.py` chạy mỗi 30 giây. Khi 60 giây không còn mẫu cũ nào đến, nó phát lại khoảng mất mạng qua đúng luật cảnh báo
+đang dùng (`domain/alert_policy.py`):
+
+- Sự cố đã bắt đầu và kết thúc khi mất mạng được lưu vào lịch sử với giờ thật, và Telegram báo bằng câu kể lại, không báo động.
+- Sự cố vẫn đang diễn ra khi có mạng lại được sửa giờ bắt đầu về đúng lúc nó xảy ra.
+- Chạy lại nhiều lần hoặc khởi động lại backend không tạo sự cố trùng.
+
+Ngưỡng dùng để xét là ngưỡng đang cài lúc gửi bù, không phải ngưỡng tại thời điểm đo.
 
 ## Thông báo Telegram
 

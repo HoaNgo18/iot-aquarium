@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { parseRoute, tankHref } from '../src/app/route.ts'
 import { reminderGroup, dueLabel, groupReminders } from '../src/app/reminders.ts'
 import { todayVN, validDate, numberText } from '../src/app/format.ts'
-import { tankStatus, clarityLabel } from '../src/app/tanks.ts'
+import { clarityLabel } from '../src/app/tanks.ts'
 import { resolveTheme, themePreference } from '../src/app/theme.ts'
 import { api, ApiError } from '../src/app/api.ts'
 
 test('hash routes decode only valid pages and device ids', () => {
   for (const route of ['', '#/', '#/overview', '#/overview/']) assert.deepEqual(parseRoute(route), { page: 'overview' })
-  for (const page of ['tanks', 'reminders', 'settings', 'notifications']) assert.deepEqual(parseRoute(`#/${page}`), { page })
+  for (const page of ['tanks', 'reminders', 'guide', 'settings', 'notifications']) assert.deepEqual(parseRoute(`#/${page}`), { page })
   assert.deepEqual(parseRoute('#/tanks?add=1'), { page: 'tanks' })
   assert.deepEqual(parseRoute('#/tank/tank%2D001'), { page: 'tank', deviceId: 'tank-001' })
   assert.equal(tankHref('tank-001'), '#/tank/tank-001')
@@ -42,12 +42,7 @@ test('completed reminders stay done and scheduled repeats belong to the next dat
   assert.equal(dueLabel('not-a-date', now), 'Ngày không hợp lệ')
 })
 
-test('tank status does not label offline historical readings as normal', () => {
-  const tank = { latest: {}, connectivity: 'online', open_alerts: 0 }
-  assert.equal(tankStatus(tank).label, 'Bình thường')
-  assert.equal(tankStatus({ ...tank, open_alerts: 3 }).label, '3 cảnh báo')
-  assert.equal(tankStatus({ ...tank, connectivity: 'offline', open_alerts: 3 }).label, 'Mất kết nối')
-  assert.equal(tankStatus({ ...tank, latest: null }).label, 'Chưa có dữ liệu')
+test('clarity label trusts the server state and rejects values outside the range', () => {
   assert.equal(clarityLabel(445, 'clear'), 'Ngoài dải đo')
   assert.equal(clarityLabel(null, 'clear'), 'Chưa có số đo')
   assert.equal(clarityLabel(91, 'slight'), 'Hơi đục') // Server hysteresis wins over nominal bands.

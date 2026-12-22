@@ -8,6 +8,7 @@ NAMES = {"temperature": "Nhiệt độ", "ph": "pH", "clarity": "Độ trong"}
 ISSUES = {
     "noisy": "Số đo dao động mạnh hơn hẳn lúc trước, thường do dây hoặc đầu nối lỏng.",
     "frozen": "Tín hiệu đứng yên hoàn toàn, đầu dò có thể không còn đo thật.",
+    "unsettled": "Số đo đang đổi nhanh hơn nước bể thật, thường do đầu dò vừa được cắm hoặc nhấc ra và chưa ổn định.",
     "moved": "Chỉ riêng chỉ số này nhảy đột ngột, có thể đầu dò bị dịch chuyển, bám bẩn hoặc mới hiệu chuẩn.",
 }
 CARE = {"water_change": "thay nước", "heater_adjust": "chỉnh máy sưởi", "clean_probe": "vệ sinh đầu dò",
@@ -17,7 +18,7 @@ GRADUAL = {
     ("temperature", "up"): ("Máy sưởi chạy liên tục hoặc phòng đang nóng lên",
                             "Xem đèn máy sưởi có tắt khi đủ nhiệt không, và tránh nắng chiếu vào bể."),
     ("temperature", "down"): ("Máy sưởi không chạy hoặc phòng đang lạnh đi",
-                              "Kiểm tra máy sưởi có điện, có nóng và còn ngập trong nước không."),
+                              "Kiểm tra máy sưởi có điện và còn ngập trong nước không. Rút điện trước khi cho tay vào bể."),
     ("ph", "down"): ("Chất thải và thức ăn thừa tích tụ, hoặc nước ít chất đệm",
                      "Hút cặn, giảm lượng thức ăn. Nếu thay nước, thay từng phần nhỏ để pH không đổi đột ngột."),
     ("ph", "up"): ("Nước mới có pH cao, đá hoặc san hô tan ra, hoặc cây quang hợp mạnh ban ngày",
@@ -85,14 +86,19 @@ def event_text(event: Event, care: list[CareAction]) -> str:
     return f"{changes}. Chỉ một chỉ số đổi đột ngột."
 
 
-def suggestions(metric: str, direction: str, analysis: Analysis, care: list[CareAction]) -> list[Suggestion]:
-    """Most specific evidence first."""
+def suggestions(metric: str, direction: str, analysis: Analysis, care: list[CareAction],
+                common_cause: bool = True) -> list[Suggestion]:
+    """Most specific evidence first. common_cause: fall back to a usual cause when the data shows none."""
     item = analysis.metrics[metric]
     found = []
     if "noisy" in item.issues or "frozen" in item.issues:
         issue = "noisy" if "noisy" in item.issues else "frozen"
         found.append(Suggestion("Đầu dò hoặc dây nối có vấn đề", ISSUES[issue],
                                 "Cắm chặt lại dây, lau đầu dò, rồi đo lại trước khi xử lý nước."))
+    elif "unsettled" in item.issues:
+        found.append(Suggestion("Đầu dò chưa ổn định", ISSUES["unsettled"],
+                                "Để yên đầu dò trong nước 15 đến 30 phút rồi xem lại số đo, trước khi xử lý nước."))
+    doubtful = bool(found)
     for event in reversed(analysis.events):
         if not any(s.metric == metric for s in event.steps):
             continue
@@ -107,10 +113,12 @@ def suggestions(metric: str, direction: str, analysis: Analysis, care: list[Care
             found.append(Suggestion("Đầu dò bị dịch chuyển hoặc có tác động đột ngột", event_text(event, care),
                                     "Kiểm tra vị trí đầu dò trước, sau đó mới xét đến nước."))
         break
+    if doubtful:
+        return found  # Do not explain the water with numbers that cannot be trusted.
     if (metric, direction) in GRADUAL and (item.slope_per_hour or 0) * (1 if direction == "up" else -1) > 0:
         cause, check = GRADUAL[metric, direction]
-        found.append(Suggestion(cause, f"{NAMES[metric]} thay đổi từ từ, {rate(metric, item.slope_per_hour)}.", check))
-    if not found and (metric, direction) in GRADUAL:
+        found.append(Suggestion(cause, f"{NAMES[metric]} đang {rate(metric, item.slope_per_hour)}.", check))
+    if common_cause and not found and (metric, direction) in GRADUAL:
         cause, check = GRADUAL[metric, direction]
         found.append(Suggestion(cause, "Chưa thấy dấu hiệu riêng trong số đo. Đây là nguyên nhân thường gặp.", check))
     return found

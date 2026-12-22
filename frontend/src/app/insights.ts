@@ -2,11 +2,12 @@ export type MetricKey = 'temperature' | 'ph' | 'clarity'
 export interface MetricForecast { limit: number; direction: 'up' | 'down'; at: string; earliest_at: string; latest_at: string }
 export interface MetricInsight {
   current: number | null; trend: 'up' | 'down' | 'stable' | 'unknown'; slope_per_hour: number | null
-  reliable: boolean; issues: string[]; summary: string; forecast: MetricForecast | null
+  outside: boolean; reliable: boolean; issues: string[]; summary: string; forecast: MetricForecast | null
 }
 export interface Advice { metric: MetricKey; cause: string; evidence: string; check: string }
 export interface Insights {
-  at: string | null; level: 'ok' | 'watch' | 'act' | 'unknown'; headline: string; coverage_pct: number
+  at: string | null; connection: 'live' | 'stale' | 'offline'; level: 'ok' | 'watch' | 'act' | 'unknown'; headline: string
+  focus: MetricKey | null; alert_id: number | null; coverage_pct: number
   metrics: Record<MetricKey, MetricInsight>; events: { at: string; kind: 'multi' | 'single'; text: string }[]; advice: Advice[]
 }
 export const METRICS: { key: MetricKey; name: string; field: string; unit: string; decimals: number; color: string }[] = [
@@ -14,8 +15,8 @@ export const METRICS: { key: MetricKey; name: string; field: string; unit: strin
   { key: 'ph', name: 'pH', field: 'ph', unit: '', decimals: 2, color: 'var(--ph)' },
   { key: 'clarity', name: 'Độ trong', field: 'clarity_pct', unit: '%', decimals: 0, color: 'var(--turbidity)' },
 ]
-export const LEVEL_LABELS: Record<Insights['level'], string> = { ok: 'Ổn', watch: 'Cần để ý', act: 'Cần xử lý', unknown: 'Chưa đủ dữ liệu' }
-export const TREND_LABELS: Record<MetricInsight['trend'], string> = { up: '↗ Đang tăng', down: '↘ Đang giảm', stable: '→ Ổn định', unknown: 'Chưa rõ xu hướng' }
+/** The tank page and Overview only mention the analysis when there is something to act on. */
+export const needsAttention = (item?: Insights | null): item is Insights => item?.level === 'watch' || item?.level === 'act'
 
 export interface Point { time: number; value: number }
 export interface TrendScale { from: number; to: number; low: number; high: number }

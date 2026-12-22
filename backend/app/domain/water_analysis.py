@@ -59,6 +59,8 @@ class AnalysisConfig:
     frozen_s: int = 900
     frozen_min_samples: int = 10
     fresh_s: int = 900
+    # Per hour. A home tank cannot change faster than this, a probe that was just put in water can.
+    max_rate: dict[str, float] = field(default_factory=lambda: {"temperature": 6.0, "ph": 1.0})
     segment_on_step: bool = True
     check_leveling: bool = True
     curve_taus_s: tuple[int, ...] = (28800, 14400, 7200, 3600)
@@ -106,7 +108,7 @@ class MetricAnalysis:
     trend: str  # "up" | "down" | "stable" | "unknown"
     outside: bool
     forecast: Forecast | None
-    issues: tuple[str, ...]  # "noisy" | "frozen" | "moved"
+    issues: tuple[str, ...]  # "noisy" | "frozen" | "moved" | "unsettled"
 
     @property
     def reliable(self) -> bool:
@@ -315,6 +317,8 @@ def analyze(samples: Iterable[Sample], limits: Limits, config: AnalysisConfig = 
         trends = [fit_trend(metric, points, end, window, config) for window in config.windows]
         known = [_covered(bin_medians(points, w.bin_s, end, w.length_s), w.bin_s, config) for w in config.windows]
         slope = next((t[0] for t in trends if t), None)
+        if slope is not None and abs(slope) * 3600 > config.max_rate.get(metric, float("inf")):
+            issues.append("unsettled")
         trend = "unknown" if not any(known) else "stable" if slope is None else "up" if slope > 0 else "down"
         forecast = None
         if not issues and not outside:

@@ -84,7 +84,7 @@
 .shell-actions { display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:8px; }
 .shell-dialog { width:min(520px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow:auto; background:var(--surface); color:var(--text); border:1px solid var(--border-strong); border-radius:var(--radius-xl); padding:24px; font-family:var(--font-sans); }
 .shell-dialog::backdrop,.shell-sidebar::backdrop { background:color-mix(in srgb,var(--background) 70%,transparent); }
-.shell-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:20px; }
+.shell-dialog-header { position:sticky; top:-24px; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:14px; margin:-24px -24px 8px; padding:16px 24px 12px; background:var(--surface); }
 .shell-dialog-header h2 { margin:0; font-size:20px; }
 .shell-tank-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr)); gap:18px; }
 .shell-tank-card { padding:22px; min-width:0; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); }
@@ -214,6 +214,7 @@
   .shell-auth-card { padding:26px 22px; }
   .shell-empty { padding:40px 20px; }
   .shell-dialog { padding:20px; }
+  .shell-dialog-header { top:-20px; margin:-20px -20px 8px; padding:12px 20px; }
   .shell-notices { bottom:max(16px,env(safe-area-inset-bottom)); right:max(16px,env(safe-area-inset-right)); }
 }
 @media(max-width:440px) { .shell-feature-grid { grid-template-columns:1fr; } .shell-form-pair { grid-template-columns:1fr; } .shell-tank-card { padding:18px; } .shell-tank-card header { flex-wrap:wrap; } .shell-tank-card header>.shell-chip { margin-left:54px; margin-top:-6px; } .shell-readings dd { font-size:20px; } }
@@ -295,19 +296,18 @@
   .shell-detail .is-embedded .topbar { padding:10px 20px 4px; }
   .shell-detail .is-embedded .dashboard { grid-template-rows:auto minmax(0,1fr); padding:8px 20px 12px; gap:10px; }
   .shell-detail .is-embedded .kpi-grid { align-items:stretch; }
-  .shell-detail .is-embedded .kpi-card { min-height:160px; max-height:200px; overflow-y:auto; padding:8px 12px; gap:4px; }
+  .shell-detail .is-embedded .kpi-card { min-height:112px; max-height:200px; overflow-y:auto; padding:8px 12px; gap:4px; }
   .shell-detail .is-embedded .kpi-card__reading { min-height:32px; }
   .shell-detail .is-embedded .kpi-card__value { min-height:28px; font-size:24px; margin:0; }
   .shell-detail .is-embedded .kpi-card__footer { min-height:24px; }
   .shell-detail .is-embedded [data-clarity-controls] { gap:0; margin:0; }
-  .shell-detail .is-embedded .content-grid { min-height:0; grid-template-columns:minmax(0,1fr) 260px; }
+  .shell-detail .is-embedded .content-grid { min-height:0; grid-template-columns:minmax(0,1fr); }
   .shell-detail .is-embedded .chart-panel { overflow-y:auto; }
   .shell-detail .is-embedded .chart-wrap { min-height:220px; flex:1; height:auto; max-height:none; }
   .shell-detail .is-embedded .panel__header { padding:8px 12px; gap:6px; }
   .shell-detail .is-embedded .section-kicker { display:none; }
   .shell-detail .is-embedded .chart-legend { padding:0 12px 4px; gap:4px 8px; font-size:13px; }
   .shell-detail .is-embedded .chart-note { padding:4px 12px; }
-  .shell-detail .is-embedded .alert-content { min-height:0; overflow-y:auto; }
   .shell-detail .is-embedded :is(button,select,.chart-controls label) { min-height:44px; }
   .shell-detail .is-embedded :is(.status-badge,.chart-controls select,.segmented button,.clarity-chart-caption,.header-alerts,.ph-signal-note,.missing-reason,.chart-note,.chart-gaps) { font-size:13px; }
 }
@@ -321,7 +321,7 @@
   .shell-overview .shell-tank-card .shell-chip { padding:2px 6px; }
   .shell-overview .shell-readings { align-self:center; }
   .shell-detail-header .shell-tank-switch { white-space:nowrap; max-width:300px; }
-  .shell-detail .is-embedded :is(.button,.settings-text-button,#clarity-details-toggle,.alert-item,.connection-pill,.tabs button) { font-size:13px; }
+  .shell-detail .is-embedded :is(.button,.settings-text-button,#clarity-details-toggle,.connection-pill) { font-size:13px; }
 }
 
 /* Separate tank selection from the dashboard actions, including wrapped rows. */

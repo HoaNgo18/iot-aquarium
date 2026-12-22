@@ -50,6 +50,8 @@ export interface AlertRecord {
   started_at: string
   ended_at: string | null
   acknowledged_at: string | null
+  value_at_start?: number | null
+  peak_value?: number | null
 }
 
 export interface Thresholds {

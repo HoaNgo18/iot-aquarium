@@ -51,6 +51,8 @@ def signing_key(db: Session) -> PushKey:
 
 def enqueue_incident(db: Session, alert: Alert):
     db.flush()
+    # Same wait as Telegram: a short Wi-Fi drop ends before the message is sent.
+    delay = get_settings().notify_offline_delay_seconds if alert.alert_type == "offline" else 0
     recipients = db.execute(
         select(PushSubscription.id, Tank.id)
         .join(Tank, Tank.owner_id == PushSubscription.owner_id)
@@ -58,7 +60,7 @@ def enqueue_incident(db: Session, alert: Alert):
     )
     for sub_id, tank_id in recipients:
         db.add(PushJob(subscription_id=sub_id, tank_id=tank_id, alert_id=alert.id,
-                       due_at=datetime.now(timezone.utc)))
+                       due_at=datetime.now(timezone.utc) + timedelta(seconds=delay)))
 
 
 def send_push(subscription: dict, private_key: str, payload: dict) -> int:

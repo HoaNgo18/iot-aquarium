@@ -1,8 +1,9 @@
 import { snapshot, request as apiRequest, metricStatus } from './api.js';
-import { durationLabel, clarityRuleText, sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
+import { clarityRuleText, sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
 import { mountSettingsDrawer } from './settings-drawer.js';
 import { clarityScale, compressedTimeline } from './chart-layout.js';
 import { lastKnownReading, readingState, phReading, metricCardStatus } from './reading-state.js';
+import { alertSections } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
 
 export function mountDashboard(root, onDeviceChange, realtimeLabel, options = {}) {
@@ -38,7 +39,6 @@ const state = {
   thresholdsByDevice: {}, lastValid: {},
   data: [],
   lastUpdatedAt: new Date(),
-  alertTab: 'active',
   loading: false,
   device: null, latest: null, alerts: [], error: '', saving: false,
 };
@@ -97,7 +97,7 @@ function updateHeader() {
   $('#rssi-value').textContent = profile.rssi == null ? 'Chưa nhận được tín hiệu' : `${profile.rssi} dBm`;
   $('#refresh-button').hidden = profile.online;
   const count = getActiveAlerts().length;
-  $('#alerts-toggle').textContent = `⚠ ${count} cảnh báo`;
+  $('#alerts-toggle').textContent = count ? `⚠ ${count} cảnh báo` : 'Cảnh báo';
   $('#alerts-toggle').classList.toggle('has-alerts', count > 0);
   if (!profile.online) $('.status-dot', pill).style.background = 'var(--neutral)';
 }
@@ -336,33 +336,24 @@ function updateChart() {
 }
 
 function getActiveAlerts() {
-  return state.alerts.filter(row => !row.ended_at && (profileForDevice().online || row.alert_type === 'offline'));
+  return state.alerts.filter(row => !row.ended_at);
 }
 
-function renderAlerts(content = $('#alert-content'), all = false) {
-  const active = getActiveAlerts(); $('#alert-count').textContent = active.length;
-  const visible = state.alerts.filter(row => row.ended_at || profileForDevice().online || row.alert_type === 'offline');
-  const sorted = [...(all || state.alertTab === 'recent' ? visible : active)].sort((a,b) => new Date(b.started_at) - new Date(a.started_at));
-  const rows = all ? sorted : sorted.slice(0, window.innerWidth >= 1024 && window.innerHeight < 820 ? 2 : 3);
-  if (state.error || state.loading && !state.device) { content.textContent = state.error || 'Đang tải cảnh báo…'; return; }
-  if (!rows.length) {
-    const known = sensorSummary(state.latest, profileForDevice().online).count === 3;
-    content.innerHTML = `<div class="empty-state"><h3>${state.alertTab === 'recent' ? 'Chưa có lịch sử cảnh báo' : known ? 'Không có cảnh báo đang xảy ra' : 'Chưa đủ dữ liệu để đánh giá'}</h3><p>${known ? 'Theo bản ghi cảnh báo từ máy chủ.' : 'Kiểm tra kết nối và tuổi mẫu đo.'}</p><span class="checked-time">Kiểm tra lúc ${vnTime(state.lastUpdatedAt)}</span></div>`; return;
-  }
-  const labels = { forecast_temperature: 'Báo sớm nhiệt độ', forecast_ph: 'Báo sớm pH', forecast_clarity: 'Báo sớm độ trong', clarity: 'Độ trong', temperature: 'Nhiệt độ', ph: 'Độ pH', turbidity: 'Độ trong · dữ liệu cũ', offline: 'Mất kết nối', sensor_error: 'Lỗi cảm biến (cũ)', sensor_error_temperature: 'Lỗi cảm biến nhiệt độ', sensor_error_ph: 'Lỗi cảm biến pH', sensor_error_clarity: 'Lỗi cảm biến độ trong' };
-  content.innerHTML = `<div class="alert-list">${rows.map(row => {
-    const level = row.ended_at ? 'resolved' : row.severity === 'critical' ? 'danger' : 'warning';
-    const duration = Math.max(0, Math.floor(((row.ended_at ? new Date(row.ended_at).getTime() : Date.now()) - new Date(row.started_at).getTime()) / 60000));
-    const status = row.ended_at ? row.message === 'Không có số đo vì thiết bị mất kết nối.' ? 'Đã gộp vào mất kết nối' : row.alert_type === 'sensor_error' ? 'Đã chuyển theo dõi' : row.alert_type.startsWith('forecast_') ? 'Đã kết thúc' : 'Đã khắc phục' : row.severity === 'critical' ? 'Nguy hiểm' : 'Cảnh báo';
-    return `<article class="alert-item ${level}"><span class="alert-item__icon">${row.ended_at ? '✓' : '!'}</span><div><div class="alert-item__title"><strong>${escapeHtml(labels[row.alert_type] || 'Cảnh báo thiết bị')}</strong><span>${status}</span></div><p>${escapeHtml(row.message)}</p><a class="button button--secondary" href="#/incidents/${encodeURIComponent(state.deviceId)}/${Number(row.id)}">Chi tiết sự cố</a><p>${new Date(row.started_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · ${durationLabel(duration)}</p>${row.acknowledged_at ? '<p>Đã xác nhận</p>' : `<button type="button" class="button button--secondary" data-ack="${Number(row.id)}">Xác nhận</button>`}</div></article>`;
-  }).join('')}</div>`;
+let alertsHtml = '';
+function renderAlerts() {
+  const content = $('#all-alerts-content');
+  const html = state.error || state.loading && !state.device
+    ? `<p class="alerts-empty">${escapeHtml(state.error || 'Đang tải cảnh báo…')}</p>`
+    : alertSections(state.alerts, state.deviceId, profileForDevice().online);
+  // Refreshes arrive every few seconds. Unchanged rows keep keyboard focus and scroll position.
+  if (html !== alertsHtml) { alertsHtml = html; content.innerHTML = html; }
 }
 
 function showToast(title, message, type = 'success') {
   const toast = document.createElement('div'); toast.className = `toast ${type === 'error' ? 'toast--error' : ''}`; toast.setAttribute('role', 'status'); toast.innerHTML = `<span class="toast__icon">${type === 'error' ? '!' : '✓'}</span><div><strong>${title}</strong><small>${message}</small></div>`; $('#toast-region').append(toast); setTimeout(() => toast.remove(), 4000);
 }
 
-function renderAll() { updateHeader(); updateKpis(); updateChart(); renderAlerts(); if ($('#all-alerts').open) renderAlerts($('#all-alerts-content'), true); }
+function renderAll() { updateHeader(); updateKpis(); updateChart(); renderAlerts(); }
 
 let refreshController;
 async function refreshData(quiet = false) {
@@ -395,9 +386,8 @@ listen($('#device-select'), 'change', async (event) => {
 
 listen($('#refresh-button'), 'click', () => refreshData());
 listen($('#connection-pill'), 'click', () => $('#device-info').showModal());
-const openAlerts = () => { renderAlerts($('#all-alerts-content'), true); $('#all-alerts').showModal(); };
-listen($('#alerts-toggle'), 'click', openAlerts);
-listen($('#all-alerts-button'), 'click', openAlerts);
+listen($('#alerts-toggle'), 'click', () => { renderAlerts(); $('#all-alerts').showModal(); $('#all-alerts-content').scrollTop = 0; });
+listen($('#all-alerts'), 'click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
 listen($('#chart-settings'), 'click', () => $('#open-settings').click());
 const openBaselineConfirmation = () => {
   const confirmation = $('#clarity-confirm');
@@ -483,18 +473,15 @@ listen($('#export-csv-form'), 'submit', async event => {
     $('#export-csv-error').textContent = error.name === 'TimeoutError' ? 'Quá thời gian chờ máy chủ. Thử khoảng ngắn hơn.' : error.message;
   } finally { exportBusy = false; submit.disabled = false; submit.textContent = 'Tải CSV'; }
 });
-$$('[data-tab]').forEach((button) => listen(button, 'click', () => {
-  state.alertTab = button.dataset.tab; $$('[data-tab]').forEach((item) => item.setAttribute('aria-selected', String(item === button))); renderAlerts();
-}));
 
 listen(root, 'click', async event => {
   const button = event.target.closest('[data-ack]'); if (!button) return;
   const deviceId = state.deviceId; button.disabled = true;
   try { await request(deviceId, `/alerts/${button.dataset.ack}/acknowledge`, { method: 'POST' }); if (deviceId === state.deviceId) await refreshData(); }
-  catch (error) { showToast('Không xác nhận được', escapeHtml(error.message), 'error'); button.disabled = false; }
+  catch (error) { showToast('Chưa đánh dấu được', escapeHtml(error.message), 'error'); button.disabled = false; }
 });
 listen(window, 'beforeunload', (event) => { if (!settingsDrawer.dirty()) return; event.preventDefault(); event.returnValue = ''; });
-listen(window, 'resize', () => { updateKpis(); chart.draw(); renderAlerts(); });
+listen(window, 'resize', () => { updateKpis(); chart.draw(); });
 listen(window, 'aquasense:theme', () => renderAll());
 
 const requestedDevice = options.deviceId ?? new URLSearchParams(location.search).get('device_id');

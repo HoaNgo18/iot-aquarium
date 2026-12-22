@@ -8,7 +8,7 @@ const emit = defineEmits<{ toggle: []; close: [] }>()
 const mobile = ref(window.matchMedia('(max-width: 759px)').matches)
 const surface = ref<HTMLElement | null>(null)
 const expanded = computed(() => mobile.value || !props.collapsed)
-const primary = [{ key: 'overview', href: '#/', label: 'Tổng quan' }, { key: 'tanks', href: '#/tanks', label: 'Bể của tôi' }, { key: 'reminders', href: '#/reminders', label: 'Nhắc việc' }]
+const primary = [{ key: 'overview', href: '#/', label: 'Tổng quan' }, { key: 'tanks', href: '#/tanks', label: 'Bể của tôi' }, { key: 'reminders', href: '#/reminders', label: 'Nhắc việc' }, { key: 'guide', href: '#/guide', label: 'Hướng dẫn' }]
 const secondary = [{ key: 'settings', href: '#/settings', label: 'Cài đặt' }, { key: 'notifications', href: '#/notifications', label: 'Thông báo' }]
 const active = (key: string) => props.active === key || key === 'tanks' && props.active === 'tank'
 const initial = computed(() => Array.from(props.user.display_name.trim())[0]?.toLocaleUpperCase('vi-VN') || 'A')
