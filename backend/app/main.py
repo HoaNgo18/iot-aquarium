@@ -11,6 +11,7 @@ from app.mqtt_consumer import MqttConsumer
 from app.realtime import RealtimeHub
 from app.database import SessionLocal
 from app.services import telegram
+from app.services.backfill import BackfillState, check_backfills
 from app.services.insights import check_forecasts
 from app.services.push import dispatch
 from app.services.sensor_errors import check_sensor_timeouts
@@ -43,6 +44,16 @@ def create_app(start_background_services: bool = True) -> FastAPI:
             except Exception:
                 logging.exception("Không thể chạy dự báo chạm ngưỡng")
 
+    async def replay_outages():
+        state = BackfillState()
+        while True:
+            await asyncio.sleep(30)
+            try:
+                for device_id in await asyncio.to_thread(check_backfills, SessionLocal, state):
+                    await realtime_hub.broadcast({"type": "alerts", "device_id": device_id, "data": []})
+            except Exception:
+                logging.exception("Không thể phân tích số đo gửi bù")
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         realtime_hub.bind_running_loop()
@@ -50,7 +61,7 @@ def create_app(start_background_services: bool = True) -> FastAPI:
             consumer.start()
         jobs = []
         if start_background_services:
-            jobs = [dispatch(SessionLocal), monitor_sensors(), forecast_limits()]
+            jobs = [dispatch(SessionLocal), monitor_sensors(), forecast_limits(), replay_outages()]
             if settings.telegram_bot_token:
                 jobs += [telegram.dispatch(SessionLocal), telegram.listen(SessionLocal)]
         tasks = [asyncio.create_task(job) for job in jobs]

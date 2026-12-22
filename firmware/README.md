@@ -168,8 +168,15 @@ Mở web tại `http://localhost:5173/?device_id=tank-demo-001` sau khi Compose 
 - Telemetry v2 mỗi 5 giây, QoS 1, không retained. Status online và Last Will offline retained, QoS 1.
 - `[DATA queued]` chỉ xác nhận đưa vào hàng đợi. `[MQTT] PUBACK` xác nhận broker nhận,
   chưa chứng minh backend đã lưu hoặc web đã hiển thị.
-- Mất mạng không lưu mẫu mới; hàng đợi RAM được giới hạn khoảng 4 KB và xóa khi tạo lại kết nối.
-  Có thể mất mẫu chưa ACK lúc reconnect/reboot; chưa có lưu bù flash.
+- Mất mạng vẫn đo: mỗi phút một mẫu (`OFFLINE_SAMPLE_INTERVAL_MS`) được ghi vào phân vùng flash `spiffs`,
+  kể cả khi portal đang mở. Sức chứa 12.288 mẫu, giữ được ít nhất 8 ngày; đầy thì ghi đè mẫu cũ nhất.
+- Có mạng lại, mẫu mới nhất được gửi trước, sau đó gửi bù từng mẫu một theo thứ tự cũ đến mới.
+  Mẫu chỉ bị đánh dấu đã gửi sau `PUBACK`, nên mất điện giữa chừng thì gửi lại và backend bỏ bản trùng.
+  Mẫu gửi bù mang `signal_strength_dbm = -127` vì lúc đo không có sóng.
+- Cần NTP đồng bộ ít nhất một lần sau khi cấp điện. Mất điện rồi có điện lại mà chưa có mạng thì không biết giờ,
+  nên mẫu trong khoảng đó không được lưu. Muốn khắc phục phải thêm module đồng hồ có pin (ví dụ DS3231).
+- Lúc vừa rớt mạng có thể trống khoảng 2 phút: mẫu đang chờ ACK trong RAM bị bỏ khi tạo lại kết nối.
+- `PUBACK` chỉ xác nhận broker đã nhận. Nếu đúng lúc đó backend đang tắt thì mẫu gửi bù vẫn mất.
 - Sequence tăng trong một lần chạy, bắt đầu lại sau reboot. Backend chống trùng bằng thiết bị + sequence + timestamp.
 - Last Will được tạo lúc kết nối nên timestamp trong đó không phải thời điểm mất mạng.
   Backend ghi cảnh báo offline theo giờ tiếp nhận, giữ `last_seen_at` của lần thực sự thấy thiết bị.

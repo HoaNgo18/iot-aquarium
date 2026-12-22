@@ -1,8 +1,12 @@
 #include <aquarium_core.h>
+#include <sample_log.h>
 #include <sensor_math.h>
+#include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace aquarium;
 constexpr char STAMP[] = "2026-10-19T10:00:00Z";
@@ -148,6 +152,110 @@ void checkCore() {
     assert(button.update(2999, true)); // millis rollover
 }
 
+// NOR flash: writing only clears bits, erasing sets a whole sector. Can lose power mid-write.
+struct FakeFlash {
+    std::vector<unsigned char> bytes;
+    int writeLimit = -1;
+    explicit FakeFlash(std::size_t sectors) : bytes(sectors * LOG_SECTOR_BYTES, 0xFF) {}
+    bool read(std::uint32_t offset, void* out, std::size_t length) {
+        assert(offset + length <= bytes.size());
+        std::memcpy(out, &bytes[offset], length);
+        return true;
+    }
+    bool write(std::uint32_t offset, const void* data, std::size_t length) {
+        assert(offset + length <= bytes.size());
+        for (std::size_t i = 0; i < length; ++i) {
+            if (writeLimit == 0) return false;
+            if (writeLimit > 0) --writeLimit;
+            bytes[offset + i] &= static_cast<const unsigned char*>(data)[i];
+        }
+        return true;
+    }
+    bool eraseSector(std::uint32_t offset) {
+        assert(offset % LOG_SECTOR_BYTES == 0);
+        std::fill_n(bytes.begin() + offset, LOG_SECTOR_BYTES, 0xFF);
+        return true;
+    }
+};
+
+void checkSampleLog() {
+    constexpr std::uint32_t SIZE = 3 * LOG_SECTOR_BYTES, FULL = 3 * LOG_RECORDS_PER_SECTOR;
+    FakeFlash flash(3);
+    SampleLog<FakeFlash> log(flash);
+    LogRecord record;
+    assert(!log.append(1, 1, {27, 7, 20}));  // not started
+    assert(!log.begin(LOG_SECTOR_BYTES, "tank"));
+    assert(log.begin(SIZE, "tank") && log.capacity() == FULL && !log.peek(record));
+
+    assert(log.append(1000, 5, {26.57f, 7.04f, missing(), 1840.3f, 1950, missing()}));
+    assert(log.append(1060, 6, {-3.25f, missing(), 20, missing(), missing(), 1275}));
+    assert(log.pending() == 2 && log.peek(record) && record.epoch == 1000 && record.sequence == 5);
+    Sample sample = sampleOf(record);
+    assert(std::fabs(sample.temperatureC - 26.57f) < 0.001f && std::fabs(sample.ph - 7.04f) < 0.001f);
+    assert(std::isnan(sample.turbidityPct) && std::isnan(sample.phMv));
+    assert(std::fabs(sample.turbidityMv - 1840.3f) < 0.01f && sample.turbidityReferenceMv == 1950);
+    log.pop(record.id + 1);  // stale acknowledgement
+    assert(log.pending() == 2);
+    log.pop(record.id);
+    assert(log.pending() == 1 && log.peek(record) && record.sequence == 6 && sampleOf(record).temperatureC == -3.25f);
+
+    // Reboot keeps unsent samples and order; another device ID never sees them.
+    SampleLog<FakeFlash> rebooted(flash);
+    assert(rebooted.begin(SIZE, "tank") && rebooted.pending() == 1 && rebooted.peek(record) && record.sequence == 6);
+    SampleLog<FakeFlash> other(flash);
+    assert(other.begin(SIZE, "tank-2") && other.pending() == 0);
+
+    // Power cut at every byte of a write: older samples survive and the log stays usable.
+    for (int cut = 0; cut < 32; ++cut) {
+        FakeFlash torn(3);
+        SampleLog<FakeFlash> before(torn);
+        assert(before.begin(SIZE, "tank") && before.append(1, 1, {27, 7, 20}));
+        torn.writeLimit = cut;
+        before.append(2, 2, {27, 7, 20});
+        torn.writeLimit = -1;
+        SampleLog<FakeFlash> after(torn);
+        assert(after.begin(SIZE, "tank") && after.pending() >= 1 && after.append(3, 3, {27, 7, 20}));
+        assert(after.peek(record) && record.epoch == 1);
+        std::uint32_t last = 0;
+        while (after.peek(record)) { last = record.epoch; after.pop(record.id); }
+        assert(last == 3);
+    }
+
+    // Random appends, sends and reboots against a plain model, through many wraps.
+    FakeFlash ring(3);
+    auto current = std::unique_ptr<SampleLog<FakeFlash>>(new SampleLog<FakeFlash>(ring));
+    assert(current->begin(SIZE, "tank"));
+    std::vector<std::uint32_t> model;
+    std::uint32_t random = 1, epoch = 0, written = 0;
+    for (int step = 0; step < 40000; ++step) {
+        random = random * 1664525 + 1013904223;
+        const auto choice = (random >> 16) % 100;
+        const bool filling = (step / 4000) % 2 == 0;
+        if (choice < (filling ? 80U : 30U)) {
+            ++epoch;
+            assert(current->append(epoch, epoch, {27, 7, 20}));
+            ++written;
+            model.push_back(epoch);
+            // Entering a sector frees it: samples a whole ring old are gone.
+            const std::uint32_t kept = (written - 1) % LOG_RECORDS_PER_SECTOR + 1 + FULL - LOG_RECORDS_PER_SECTOR;
+            while (!model.empty() && model.front() + kept <= epoch) model.erase(model.begin());
+        } else if (choice < 99) {
+            const bool any = current->peek(record);
+            assert(any == !model.empty());
+            if (any) {
+                assert(record.epoch == model.front());
+                current->pop(record.id);
+                model.erase(model.begin());
+            }
+        } else {
+            current.reset(new SampleLog<FakeFlash>(ring));
+            assert(current->begin(SIZE, "tank"));
+        }
+        assert(current->pending() == model.size());
+    }
+    assert(written > 4 * FULL);
+}
+
 void emitPayloads() {
     char buffer[PAYLOAD_CAPACITY];
     for (unsigned char scenario = 0; scenario <= 6; ++scenario) {
@@ -181,5 +289,5 @@ void emitPayloads() {
 
 int main(int argc, char**) {
     if (argc > 1) emitPayloads();
-    else { checkCore(); checkAcquisition(); std::cout << "Firmware core checks passed\n"; }
+    else { checkCore(); checkAcquisition(); checkSampleLog(); std::cout << "Firmware core checks passed\n"; }
 }

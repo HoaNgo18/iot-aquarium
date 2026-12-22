@@ -32,6 +32,9 @@ constexpr char DEVICE_ID[] = "tank-001";
 constexpr char NTP_PRIMARY[] = "pool.ntp.org";
 constexpr char NTP_SECONDARY[] = "time.google.com";
 constexpr unsigned long SAMPLE_INTERVAL_MS = 5000;
+// Without a network, one sample per interval is kept in flash and sent after reconnecting.
+#define AQUARIUM_CONFIG_HAS_OFFLINE_LOG 1
+constexpr unsigned long OFFLINE_SAMPLE_INTERVAL_MS = 60000;
 constexpr unsigned long WIFI_RETRY_MS = 15000;
 constexpr int MQTT_KEEPALIVE_SECONDS = 30;
 // Serial keys 0..6 can change this at runtime; see README.

@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 class IngestResult(StrEnum):
     STORED = "stored"
     DUPLICATE = "duplicate"
+    LATE = "late"  # Measured before the newest sample; must not be shown as the current value.
 
 
 def ingest_message(
@@ -86,6 +87,13 @@ def ingest_message(
             from app.repositories.alerts import apply_decision
             for decision in evaluate_connectivity("online"):
                 apply_decision(session, payload.device_id, decision, observed_at)
+            # Offline samples are a minute apart, too sparse for the live filter: chart the plain ratio.
+            if row.turbidity_mv is not None and row.turbidity_reference_mv:
+                row.clarity_mv = row.turbidity_mv
+                row.clarity_pct = 100 * row.turbidity_mv / row.turbidity_reference_mv
+            # Incidents during the outage are found later, by services/backfill.py.
+            session.commit()
+            return IngestResult.LATE if payload.timestamp < utc(previous.measured_at) else IngestResult.STORED
         session.commit()
         return IngestResult.STORED
 
