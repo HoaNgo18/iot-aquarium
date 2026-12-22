@@ -11,19 +11,40 @@ export function paddedRange(min, max, padding, floor = -Infinity, ceiling = Infi
 }
 
 // Positions are elapsed milliseconds, so equal distances always mean equal time.
-export function chartTimeline(rows, metric, gapLimit, now = null) {
-  const data = rows.filter(row => Number.isFinite(row[metric]));
-  const start = data.length ? +data[0].time : 0;
+export function chartTimeline(rows, metric, gapLimit, now = null, windowStart = null) {
+  const data = [], gaps = [], breaks = new Set();
+  let missing = false;
+  for (const row of rows) {
+    if (!Number.isFinite(row[metric]) || row.sensorHealth?.[metric] === false) {
+      missing = true;
+      continue;
+    }
+    const previous = data.at(-1);
+    if (previous && (missing || row.time - previous.time > gapLimit)) {
+      gaps.push({ from: previous.time, to: row.time });
+      breaks.add(data.length);
+    }
+    if (previous && metric === 'clarity' && row.clarityBaselineAt !== previous.clarityBaselineAt) breaks.add(data.length);
+    data.push(row);
+    missing = false;
+  }
+  const start = windowStart ?? (data.length ? +rows[0].time : 0);
+  if (data.length && (data[0] !== rows[0] || data[0].time - start > gapLimit)) gaps.unshift({ from: new Date(start), to: data[0].time });
   const position = time => +time - start;
   const positions = data.map(row => position(row.time));
-  const gaps = [];
-  for (let i = 1; i < data.length; i++) {
-    if (positions[i] - positions[i - 1] > gapLimit) gaps.push({ from: data[i - 1].time, to: data[i].time });
-  }
-  const tail = data.length && now !== null && now - data.at(-1).time > gapLimit
-    ? { from: data.at(-1).time, to: new Date(now) } : null;
-  const span = (tail ? position(tail.to) : positions.at(-1)) || 1;
-  return { data, positions, gaps, span, position, tail, start };
+  const end = now ?? +rows.at(-1)?.time;
+  const tail = data.length && (missing || end - data.at(-1).time > gapLimit)
+    ? { from: data.at(-1).time, to: new Date(end) } : null;
+  const span = (windowStart !== null ? position(end) : tail ? position(tail.to) : positions.at(-1)) || 1;
+  return { data, positions, gaps, breaks, span, position, tail, start };
+}
+
+export function meterScale(metric, low, high, value) {
+  const padding = metric === 'temperature' ? 4 : 1;
+  const min = metric === 'clarity' ? 0 : low - padding;
+  const max = metric === 'clarity' ? 100 : high + padding;
+  const percent = v => Math.min(100, Math.max(0, 100 * (v - min) / (max - min)));
+  return { min, max, left: percent(low), right: percent(high), needle: Number.isFinite(value) ? percent(value) : null };
 }
 
 const MINUTE = 60000, DAY = 1440 * MINUTE, VN_OFFSET = 7 * 60 * MINUTE;

@@ -124,12 +124,13 @@ export function mountSettingsDrawer(root, options) {
     $('#settings-filtered-voltage').textContent = formatMv(current.latest?.clarityMv);
     $('#settings-reset-baseline').textContent = baseline ? 'Đặt lại mốc nước sạch' : 'Đặt mốc nước sạch';
     $('#settings-reset-baseline').disabled = locked || !current.canSetBaseline;
-    const changedClarity = document && draft && tabFields.clarity.some(key => draft[key] !== document.values[key]);
     if (drawer.open && draft && !$('#settings-panel-clarity').hidden) {
       drawClaritySparkline($('#settings-clarity-preview'), current.clarityHistory ?? [], current.baselines ?? [],
         Object.keys(errors).some(key => tabFields.clarity.includes(key)) ? document.values : draft);
     }
-    if (drawer.open) options.onPreview(changedClarity && !Object.keys(errors).some(key => tabFields.clarity.includes(key)) ? draft : null);
+    const changedLimits = document && draft && ['temperature_min_c', 'temperature_max_c', 'ph_min', 'ph_max', ...tabFields.clarity]
+      .some(key => draft[key] !== document.values[key]);
+    if (drawer.open) options.onPreview(changedLimits && !Object.keys(errors).length ? draft : null);
   }
   function accept(next, id) {
     if (id !== deviceId) { deviceId = id; document = null; draft = null; loadGeneration++; requestGeneration++; $('#settings-history-content').replaceChildren(); }

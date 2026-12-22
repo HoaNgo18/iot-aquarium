@@ -15,11 +15,11 @@ export function drawClaritySparkline(canvas, history, baselines, rules, now = Da
   const ceiling = Math.max(110, ...rows.map(row => Number.isFinite(row.clarity) ? row.clarity : 0));
   const x = time => 3 + (time - start) / 86400000 * (width - 6);
   const y = value => 3 + (1 - value / ceiling) * (height - 6);
+  const token = name => getComputedStyle(canvas).getPropertyValue(name).trim();
   const clear = rules?.clear_min_pct, cloudy = rules?.cloudy_below_pct;
-  for (const [low, high, color] of rules ? [[clear, ceiling, '#45be8015'], [cloudy, clear, '#f0b85c15'], [0, cloudy, '#ff6b7215']] : []) {
+  for (const [low, high, color] of rules ? [[clear, ceiling, token('--chart-safe')], [cloudy, clear, token('--chart-warning')], [0, cloudy, token('--chart-danger')]] : []) {
     ctx.fillStyle = color; ctx.fillRect(0, y(high), width, y(low) - y(high));
   }
-  const token = name => getComputedStyle(canvas).getPropertyValue(name).trim();
   ctx.strokeStyle = ctx.fillStyle = token('--turbidity'); ctx.lineWidth = 1.5;
   let previous = null;
   for (const row of rows) {

@@ -1,0 +1,135 @@
+.tank-board {
+  display:grid; grid-template-columns:34% minmax(0,1fr); grid-template-rows:auto minmax(320px,1fr) auto;
+  gap:20px; padding:12px var(--gutter) 22px; height:calc(100dvh - 67px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height:690px;
+}
+.monitoring-dashboard { display:contents }
+.tank-board [hidden] { display:none }
+.tank-picker,.tank-tools,.tank-controls,.connection-pill,.tank-meter h2,.quick-log header,.quick-entry { display:flex; align-items:center; gap:10px }
+.tank-picker,.tank-tools { margin-bottom:-8px; min-width:0 }
+.tank-picker { gap:18px }
+.tank-picker .tank-name { display:flex; align-items:center; position:relative; min-width:0; gap:8px }
+.tank-picker .tank-name svg { flex:none }
+.tank-picker h1 { font-size:27px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.tank-picker select { position:absolute; inset:0; width:100%; opacity:0; min-height:var(--control-h) }
+.tank-picker .tank-name:focus-within { outline:2px solid var(--ink); outline-offset:-2px; border-radius:6px }
+.tank-tools .connection-pill { margin-right:auto; text-align:left; color:var(--soft); border:none; font-weight:500; background:transparent }
+.tank-tools .status-dot { width:11px; height:11px; border:1px solid var(--ink); background:var(--face-safe) }
+.tank-board svg { width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+.tank-meters,.tank-chart,.tank-care {
+  background:linear-gradient(170deg,var(--plate-hi),var(--plate) 18%,var(--plate-lo));
+  border-radius:18px; border:1px solid var(--line); box-shadow:var(--plate-shadow); min-width:0;
+}
+.tank-meters { grid-row:2 / 4; display:grid; grid-template-rows:repeat(3,1fr); padding:14px }
+.tank-meter { display:flex; flex-direction:column; justify-content:center; gap:7px; padding:14px 19px; background:var(--face); color:var(--face-ink); border:1px solid var(--line) }
+.tank-meter:first-child { border-radius:10px 10px 0 0 }
+.tank-meter + .tank-meter { border-top:0 }
+.tank-meter:last-child { border-radius:0 0 10px 10px }
+.tank-meter h2 { font-size:17px; font-weight:610 }
+.status-badge { margin-left:auto; font-size:15px; color:var(--soft); font-weight:540 }
+[data-status=normal] .status-badge { color:var(--ok) }
+[data-status=normal] .status-badge::before { content:'✓'; display:inline-grid; place-content:center; font-size:11px; border:1.5px solid; border-radius:50%; width:14px; height:14px; margin-right:7px }
+.tank-meter:is([data-status=warning],[data-status=danger]) { background:linear-gradient(120deg,var(--out-plate),color-mix(in srgb,var(--out-plate) 55%,var(--face))) }
+.tank-meter:is([data-status=warning],[data-status=danger]) :is(.status-badge,.meter-value) { color:var(--out-ink) }
+.tank-meter:is([data-status=warning],[data-status=danger]) .status-badge::before { content:'⚠  ' }
+.meter-value { font-size:33px; line-height:1.2; font-weight:590; letter-spacing:-.02em }
+.meter-value small { font-size:18px }
+#temperature-card small { margin-left:5px }
+.meter-value button { font-size:15px; float:right }
+.is-stale .meter-value { color:var(--face-soft) }
+.meter-scale { position:relative; margin:10px 3px 0; height:39px; color:var(--face-soft); font-size:13px; font-weight:510 }
+.meter-track { height:14px; background:linear-gradient(var(--face-track),var(--face-track)) center/100% 2px no-repeat }
+#turbidity-card .meter-track { box-shadow:inset 0 0 0 2px var(--face-track) }
+.meter-track::after { content:''; position:absolute; inset:14px 0 auto; height:6px; background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 2.5%); border-right:1px solid }
+.meter-track b,.meter-track i { position:absolute; height:14px; background:var(--face-safe) }
+.meter-track i { width:2px; height:28px; top:-10px; margin-left:-1px; background:currentColor; color:var(--face-ink) }
+.meter-track i::before { content:''; position:absolute; left:-4px; border:5px solid transparent; border-top:7px solid currentColor }
+[data-status=warning] .meter-track i { color:var(--needle) }
+.is-stale .meter-track i { opacity:.4 }
+.meter-scale span { position:absolute; top:20px; transform:translateX(-50%); white-space:nowrap }
+.meter-scale span:first-of-type { transform:none }
+.meter-scale span:last-child { transform:translateX(-100%) }
+.meter-scale span:nth-child(3):not(:last-child),.meter-scale span:nth-child(5) { color:var(--face-ink); font-weight:650 }
+.tank-chart { display:flex; flex-direction:column; padding:14px 16px 16px; gap:12px; min-height:0 }
+.tank-controls { flex-wrap:wrap; gap:10px }
+.tank-controls .bank:first-child { margin-right:auto }
+.tank-controls button { padding-inline:clamp(7px,1vw,14px) }
+.tank-controls button:disabled { cursor:default }
+.tank-controls .bank:has([data-metric$=Voltage]:not([hidden])) { flex-wrap:wrap; flex-basis:100% }
+.tank-controls .bank:has([data-metric$=Voltage]:not([hidden])) button { flex:auto }
+.tank-tools .is-offline .status-dot { border-radius:2px }
+.tank-care .quick-actions button[aria-pressed=true] { text-decoration:underline; text-underline-offset:6px }
+.chart-wrap { flex:1; min-height:0; border-radius:10px; overflow:hidden }
+#history-chart,.chart-state { position:absolute; inset:0; width:100%; height:100% }
+.chart-state { display:grid; place-content:center; padding:16px; text-align:center }
+.tank-care { display:grid; grid-template-columns:56% minmax(0,1fr); gap:24px; padding:14px 20px 18px }
+.tank-care h2 { font-size:19px }
+.quick-log { display:grid; gap:10px; min-width:0 }
+.quick-log header { justify-content:space-between }
+.quick-log header button { min-height:24px; font-size:14px; text-decoration:underline }
+.quick-actions { display:flex; gap:8px }
+.quick-actions button { flex:auto; padding-inline:5px; min-height:40px }
+.quick-entry input { flex:1; width:0; border-radius:8px; border:1px solid var(--line); background:var(--plate-hi); color:var(--ink); padding:0 12px; height:max(40px,var(--control-h)) }
+.tank-care .care-log-panel { min-width:0; background:none; box-shadow:none; padding:0; margin:0 }
+.tank-care ul { margin:4px 0 0; max-height:96px }
+.tank-care li { align-items:center; padding:4px 0 }
+.tank-care li:first-child { border:0 }
+.tank-care li>div { flex:1 }
+.tank-care small { display:inline; margin-left:8px }
+.tank-care li p { margin:0 }
+.tank-care .shell-text-button { padding:0 4px }
+@media(min-width:1181px) and (max-width:1339px) {
+  .tank-controls button { padding-inline:8px }
+  .tank-care { padding-inline:14px; gap:14px; grid-template-columns:59% 1fr }
+  .quick-actions { font-size:14px; gap:5px }
+}
+@media(max-width:1180px) {
+  .tank-board { grid-template-columns:auto minmax(0,1fr); height:auto; grid-template-rows:auto; gap:14px }
+  .tank-meters,.tank-chart,.tank-care { grid-column:1/-1; grid-row:auto }
+  .tank-chart { min-height:450px }
+  .tank-meter { min-height:152px }
+  .tank-picker { max-width:36vw }
+  .tank-picker,.tank-tools { margin:0 }
+  .tank-care ul { max-height:300px }
+}
+@media(max-width:900px) {
+  .tank-board,.tank-care { grid-template-columns:minmax(0,1fr) }
+  .tank-tools { flex-wrap:wrap; gap:6px }
+  .tank-controls .bank { flex:1 }
+  .tank-controls .bank button { flex:auto }
+  .tank-controls .bank:nth-child(2) { order:3; flex-basis:100% }
+  .quick-log header button,.tank-care li button { min-width:44px; min-height:44px }
+  .quick-actions button { min-height:46px }
+  .tank-care { padding:16px }
+  .tank-picker { max-width:100% }
+  .tank-picker h1 { font-size:23px }
+  .tank-picker .tank-name { min-height:44px }
+}
+@media(max-width:620px) {
+  .tank-board { padding-inline:8px; gap:12px }
+  .tank-picker,.tank-tools { margin-inline:8px; gap:6px }
+  .tank-picker { gap:12px; margin-bottom:-6px }
+  .tank-picker a span,#open-settings span,#export-csv-open span,#refresh-button span { display:none }
+  .tank-picker a,#open-settings,#export-csv-open,#refresh-button { width:46px; padding:0 }
+  .tank-tools .connection-pill { padding:0 4px; gap:6px; flex:1; min-width:120px }
+  .tank-tools .header-alerts { padding-inline:9px; gap:5px }
+  .tank-meters,.tank-chart { padding:10px }
+  .tank-meter { padding:12px 15px }
+  .tank-controls button { padding-inline:3px }
+  .quick-actions { display:grid; grid-template-columns:1fr 1fr }
+  .tank-chart { min-height:465px }
+}
+@media(max-width:370px) {
+  .tank-controls,.tank-tools,.quick-actions,.status-badge { font-size:13px }
+  .tank-meter { padding-inline:9px }
+  .meter-scale { font-size:11px }
+}
+
+@media(max-width:1180px) and (min-width:901px) {
+  .tank-tools { flex-wrap:wrap }
+  .tank-tools .connection-pill { flex:1; min-width:130px }
+}
+
+@media(max-width:620px) {
+  .alerts-dialog .alert-row > a { grid-template-columns:auto minmax(0,1fr) }
+  .alerts-dialog .alert-row span { grid-column:2 }
+}

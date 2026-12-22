@@ -39,19 +39,19 @@ export function alertStatus(row, online, now = Date.now()) {
   return online || row.alert_type === 'offline' ? `Đã ${durationLabel(minutes)}` : 'Trước khi mất kết nối';
 }
 
-function alertRow(row, deviceId, online, now) {
+function alertRow(row, deviceId, online, now, advice) {
   const { title, detail } = describeAlert(row);
   const started = new Date(row.started_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-  return `<div class="alert-row${row.ended_at ? ' is-closed' : ''}"><a href="#/incidents/${encodeURIComponent(deviceId)}/${Number(row.id)}"><i aria-hidden="true"></i><strong>${escapeHtml(title)}</strong><span>${alertStatus(row, online, now)}</span><small>${escapeHtml([detail, started].filter(Boolean).join(' · '))}</small></a>${row.ended_at || row.acknowledged_at ? '' : `<button type="button" data-ack="${Number(row.id)}">Đã xem</button>`}</div>`;
+  return `<div class="alert-row${row.ended_at ? ' is-closed' : ''}"><a href="#/incidents/${encodeURIComponent(deviceId)}/${Number(row.id)}"><i aria-hidden="true"></i><strong>${escapeHtml(title)}</strong><span>${alertStatus(row, online, now)}</span><small>${escapeHtml([detail, started].filter(Boolean).join(' · '))}</small>${!row.ended_at && advice.get(row.id) ? `<small>${escapeHtml(advice.get(row.id))}</small>` : ''}</a>${row.ended_at || row.acknowledged_at ? '' : `<button type="button" data-ack="${Number(row.id)}">Đã kiểm tra</button>`}</div>`;
 }
 
 /** Open alerts first, then the latest closed ones. Everything older lives on the history page. */
-export function alertSections(alerts, deviceId, online, now = Date.now()) {
+export function alertSections(alerts, deviceId, online, now = Date.now(), advice = new Map()) {
   const newest = [...alerts].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
   const open = newest.filter(row => !row.ended_at)
     .sort((a, b) => Number(b.alert_type === 'offline') - Number(a.alert_type === 'offline'));
   const closed = newest.filter(row => row.ended_at).slice(0, RECENT);
-  const list = rows => rows.map(row => alertRow(row, deviceId, online, now)).join('');
+  const list = rows => rows.map(row => alertRow(row, deviceId, online, now, advice)).join('');
   return (open.length ? `<h3>Đang xảy ra</h3>${list(open)}` : '<p class="alerts-empty">Không có cảnh báo đang xảy ra.</p>')
     + (closed.length ? `<h3>Gần đây</h3>${list(closed)}<a class="alerts-history" href="#/incidents">Xem toàn bộ lịch sử</a>` : '');
 }

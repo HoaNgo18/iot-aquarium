@@ -1,165 +1,61 @@
-<a class="skip-link" href="#main-content">Bỏ qua đến nội dung chính</a>
-    <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="#" aria-label="AquaSense - Trang tổng quan">
-          <span class="brand__mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" role="img">
-              <path d="M26.8 8.8c-6.2.2-11 2.3-14.4 6.3a17.1 17.1 0 0 0-7.2-.8c2 1.8 3.3 3.5 4 5.2a15 15 0 0 0-2.4 5.6c3.1-1.1 5.4-2.6 7-4.5 4 2 8.7 2.3 13.8.9-2.2-2-3.2-4-3-6.1.2-2.2.9-4.4 2.2-6.6Z" />
-              <circle cx="21.7" cy="12.4" r="1.2" />
-            </svg>
-          </span>
-          <span>
-            <strong>AquaSense</strong>
-            <small>Giám sát bể nuôi</small>
-          </span>
-        </a>
-
-        <div class="topbar__actions">
-          <label class="device-select">
-            <span class="sr-only">Chọn thiết bị</span>
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM8 19h8M12 15v4" /></svg>
-            <select id="device-select" aria-label="Chọn thiết bị">
-              <option value="tank-demo-001">Bể cá rô phi 01 · tank-demo-001</option>
-              <option value="tank-demo-002">Bể cá chép 02 · tank-demo-002</option>
-              <option value="tank-demo-003">Bể thử nghiệm · tank-demo-003</option>
-            </select>
-          </label>
-          <button id="add-device" type="button" hidden>Thêm thiết bị</button>
-          <button class="button button--secondary" id="refresh-button" type="button">
+<div class="tank-tools">
+  <button type="button" class="connection-pill" id="connection-pill" aria-haspopup="dialog">Đang tải</button>
+  <button class="button button--secondary" id="refresh-button" type="button">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg>
             <span>Làm mới</span>
           </button>
-          <button class="shell-icon-button" id="open-settings" type="button" aria-label="Chỉnh ngưỡng và cài đặt bể" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9M15.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M8.500 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5" /></svg></button>
-          <button type="button" class="connection-pill" id="connection-pill" aria-haspopup="dialog" aria-label="Xem kết nối thiết bị">
-            <span class="status-dot status-dot--live" aria-hidden="true"></span>
-            <span><strong>Thiết bị: Chưa xác định</strong><small>Đang chờ dữ liệu</small></span>
-          </button>
-          <button type="button" id="alerts-toggle" class="header-alerts" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M12 3 2.5 20h19L12 3Zm0 7v4m0 3v.01"/></svg><span>Cảnh báo</span></button>
-        </div>
-      </header>
-
-      <main id="main-content" class="dashboard" tabindex="-1">
-        <h1 id="page-title" class="sr-only">Giám sát bể nuôi cá</h1>
-
-        <section id="offline-panel" class="offline-panel" aria-labelledby="offline-title" hidden>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3l18 18M2 8a16 16 0 0 1 5-3m4-1a16 16 0 0 1 11 4M5 12a11 11 0 0 1 5-3m5 1a11 11 0 0 1 4 2M8 16a6 6 0 0 1 7-1M12 20h.01" /></svg>
-          <div>
-            <h2 id="offline-title"></h2>
-            <p>Chưa biết tình trạng nước lúc này. Kiểm tra nguồn điện và Wi-Fi của thiết bị.</p>
-          </div>
-          <dl id="offline-readings" aria-label="Số đo cuối"></dl>
-        </section>
-
-        <section class="kpi-grid" aria-label="Các chỉ số chính">
-          <article class="kpi-card" id="temperature-card" data-status="normal">
-            <div class="kpi-card__head">
-              <span class="metric-icon metric-icon--temperature" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M14 14.8V5a4 4 0 0 0-8 0v9.8a6 6 0 1 0 8 0ZM10 6v10" /></svg>
-              </span>
-              <p class="kpi-card__label">Nhiệt độ nước</p>
-              <span class="status-badge status-badge--normal">✓ Bình thường</span>
-            </div>
-            <p class="missing-reason" data-missing-reason hidden></p>
-            <div class="kpi-card__reading">
-            <div class="kpi-card__value"><span data-value>--</span><small>°C</small></div>
-            <p class="usual-note" data-usual hidden></p>
-            </div>
-            <div class="kpi-card__footer">
-              <span class="trend" data-trend>— Đang chờ dữ liệu</span>
-              <canvas class="sparkline" aria-hidden="true"></canvas>
-            </div>
-          </article>
-
-          <article class="kpi-card" id="ph-card" data-status="normal">
-            <div class="kpi-card__head">
-              <span class="metric-icon metric-icon--ph" aria-hidden="true">pH</span>
-              <p class="kpi-card__label">Độ pH</p>
-              <span class="status-badge status-badge--normal">✓ Bình thường</span>
-            </div>
-            <p class="missing-reason" data-missing-reason hidden></p>
-            <div class="kpi-card__reading">
-            <div class="kpi-card__value"><span data-value>--</span><small data-ph-unit></small></div>
-            <p class="usual-note" data-usual hidden></p>
-            </div>
-            <div class="kpi-card__footer">
-              <span class="trend" data-trend>— Đang chờ dữ liệu</span>
-              <canvas class="sparkline" aria-hidden="true"></canvas>
-            </div>
-          </article>
-
-          <article class="kpi-card" id="turbidity-card" data-status="normal">
-            <div class="kpi-card__head">
-              <span class="metric-icon metric-icon--turbidity" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 11a6 6 0 1 1-12 0c0-4.6 6-11 6-11Z" /></svg>
-              </span>
-              <p class="kpi-card__label">Độ trong của nước</p>
-              <span class="status-badge status-badge--normal">✓ Bình thường</span>
-            </div>
-            <div class="kpi-card__reading">
-            <div class="kpi-card__value"><span data-value>--</span><small>%</small></div>
-            <p class="usual-note" data-usual hidden></p>
-            </div>
-            <div class="kpi-card__footer">
-              <span class="trend" data-trend>— Đang chờ dữ liệu</span>
-              <button type="button" class="metric-calibration-link" data-calibrate-clarity hidden>Hiệu chuẩn ngay</button>
-              <canvas class="sparkline" aria-hidden="true"></canvas>
-            </div>
-            <dialog id="clarity-confirm" aria-labelledby="clarity-confirm-title" aria-describedby="clarity-confirm-hint">
+  <button type="button" id="alerts-toggle" class="header-alerts" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M12 3 2.5 20h19L12 3Zm0 7v4m0 3v.01"/></svg><span>Cảnh báo</span></button>
+  <button class="key" id="open-settings" type="button" aria-label="Chỉnh ngưỡng và cài đặt bể" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9M15.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M8.500 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5" /></svg><span>Cài đặt bể</span></button>
+</div>
+<section class="tank-meters" aria-label="Các chỉ số chính">
+  <article class="tank-meter" id="temperature-card">
+    <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0M12 9v9"/></svg>Nhiệt độ<span class="status-badge"></span></h2>
+    <div class="meter-value"><span data-value></span><small>°C</small></div>
+    <div class="meter-scale"></div>
+  </article>
+  <article class="tank-meter" id="ph-card">
+    <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3Q0 18 12 21Q24 18 12 3M9 15l2 2"/></svg>pH<span class="status-badge"></span></h2>
+    <div class="meter-value"><span data-value></span><small></small></div>
+    <div class="meter-scale"></div>
+  </article>
+  <article class="tank-meter" id="turbidity-card">
+    <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Độ trong<span class="status-badge"></span></h2>
+    <div class="meter-value"><span data-value></span><small>%</small><button class="shell-text-button" data-calibrate-clarity hidden>Hiệu chỉnh ngay</button></div>
+    <div class="meter-scale"></div>
+  </article>
+</section>
+<article class="tank-chart" aria-label="Lịch sử chỉ số">
+  <div class="tank-controls">
+    <div class="bank" role="group" aria-label="Chọn chỉ số">
+      <button data-metric="temperature">Nhiệt độ</button>
+      <button data-metric="ph">pH</button>
+      <button data-metric="clarity">Độ trong</button>
+      <button data-metric="phVoltage" hidden>Điện áp pH</button>
+      <button data-metric="turbidityVoltage" hidden>Điện áp độ trong</button>
+    </div>
+    <div class="bank" role="group" aria-label="Chọn khoảng thời gian">
+      <button data-range="15">15 phút</button>
+      <button data-range="60">1 giờ</button>
+      <button data-range="360">6 giờ</button>
+      <button data-range="1440">24 giờ</button>
+      <button data-range="10080">7 ngày</button>
+    </div>
+    <button type="button" class="key" id="export-csv-open" aria-haspopup="dialog" aria-label="Xuất dữ liệu ra file CSV"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg><span>Tải CSV</span></button>
+  </div>
+  <span id="settings-preview-note" hidden>Xem trước ngưỡng · chưa lưu</span>
+  <div class="chart-wrap glass" id="chart-wrap">
+    <canvas id="history-chart" role="img"></canvas>
+    <div class="chart-tooltip" id="chart-tooltip" role="status" aria-hidden="true"></div>
+    <div class="chart-state" id="chart-state" hidden></div>
+  </div>
+</article>
+<dialog id="clarity-confirm" aria-labelledby="clarity-confirm-title" aria-describedby="clarity-confirm-hint">
               <p id="clarity-confirm-title">Bạn vừa thay nước?</p>
               <p>Lưu mốc mới lúc <span id="clarity-confirm-time"></span></p>
               <p id="clarity-confirm-hint">Giữ đầu dò yên trong nước sạch khoảng 1–2 phút trước khi lưu.</p>
               <p id="clarity-confirm-error" role="alert" hidden></p>
               <div class="clarity-actions"><button type="button" class="button button--primary" id="clarity-save">Lưu</button><button type="button" class="button button--secondary" id="clarity-cancel">Hủy</button></div>
             </dialog>
-          </article>
-
-        </section>
-
-        <section class="content-grid">
-          <article class="panel chart-panel" aria-labelledby="history-title">
-            <div class="panel__header chart-panel__header">
-              <div>
-                <h2 id="history-title">Lịch sử chỉ số</h2>
-              </div>
-              <div class="chart-controls">
-                <label>
-                  <span class="sr-only">Chọn chỉ số</span>
-                  <select id="metric-select">
-                    <option value="clarity" selected>Độ trong tương đối (%)</option>
-                    <option value="temperature">Nhiệt độ</option>
-                    <option value="ph">Độ pH</option>
-                    <option value="phVoltage" hidden>pH · điện áp (mV, chưa hiệu chuẩn)</option>
-                    <option value="turbidityVoltage" hidden>Độ trong · điện áp (mV)</option>
-                  </select>
-                </label>
-                <div class="segmented" role="group" aria-label="Chọn khoảng thời gian">
-                  <button type="button" data-range="15">15 phút</button>
-                  <button type="button" data-range="60" class="is-active" aria-pressed="true">1 giờ</button>
-                  <button type="button" data-range="360">6 giờ</button>
-                  <button type="button" data-range="1440">24 giờ</button>
-                  <button type="button" data-range="10080">7 ngày</button>
-                </div>
-                <button type="button" class="shell-icon-button" id="export-csv-open" aria-haspopup="dialog" aria-label="Xuất dữ liệu ra file CSV"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg></button>
-              </div>
-            </div>
-            <div class="chart-wrap" id="chart-wrap">
-              <canvas id="history-chart" role="img" aria-label="Biểu đồ lịch sử nhiệt độ trong 1 giờ qua"></canvas>
-              <div class="chart-tooltip" id="chart-tooltip" role="status" aria-hidden="true"></div>
-              <div class="chart-state" id="chart-state" hidden></div>
-            </div>
-            <ul id="chart-legend" class="chart-legend" aria-label="Chú thích biểu đồ" hidden></ul>
-            <div class="chart-note">
-              <span id="settings-preview-note" hidden>Xem trước ngưỡng · chưa lưu</span>
-              <span id="chart-summary"></span>
-            </div>
-            <p id="rhythm-note" class="chart-gaps" hidden></p>
-          </article>
-
-        </section>
-
-      </main>
-    </div>
-
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
     <dialog id="export-csv" class="dashboard-dialog" aria-labelledby="export-csv-title" aria-describedby="export-csv-desc">
       <form id="export-csv-form" novalidate>
