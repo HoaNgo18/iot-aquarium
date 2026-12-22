@@ -127,6 +127,7 @@ cảnh báo đang chạy và không đẩy lên màn hình như giá trị hiệ
 
 - Sự cố đã bắt đầu và kết thúc khi mất mạng được lưu vào lịch sử với giờ thật, và Telegram báo bằng câu kể lại, không báo động.
 - Sự cố vẫn đang diễn ra khi có mạng lại được sửa giờ bắt đầu về đúng lúc nó xảy ra.
+- Sự cố có từ trước khi mất mạng nhưng đã hết trong lúc mất mạng được sửa giờ kết thúc về đúng lúc nó hết.
 - Chạy lại nhiều lần hoặc khởi động lại backend không tạo sự cố trùng.
 
 Ngưỡng dùng để xét là ngưỡng đang cài lúc gửi bù, không phải ngưỡng tại thời điểm đo.

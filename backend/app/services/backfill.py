@@ -121,6 +121,15 @@ def replay_outage(session, device_id: str, batch: Batch, now: datetime) -> tuple
                 Alert.started_at <= (span.ended_at or now),
                 (Alert.ended_at.is_(None)) | (Alert.ended_at >= span.started_at)).order_by(Alert.started_at).limit(1))
             if known is not None:
+                ended = utc(known.ended_at) if known.ended_at else None
+                if (utc(known.started_at) <= span.started_at and span.ended_at is not None
+                        and batch.first <= span.ended_at <= batch.last and (ended is None or ended > span.ended_at)):
+                    # Open when the network dropped and over before it returned: use the real end.
+                    # Later spans of the same outage are then separate incidents.
+                    known.ended_at = span.ended_at
+                    if known.peak_value is None or excursion(span.peak, low, high) > excursion(known.peak_value, low, high):
+                        known.peak_value = span.peak
+                    changed = True
                 if utc(known.started_at) > span.started_at:  # It really began while the device was offline.
                     known.started_at, known.value_at_start = span.started_at, span.first_value
                     if known.peak_value is None or excursion(span.peak, low, high) > excursion(known.peak_value, low, high):
@@ -135,6 +144,7 @@ def replay_outage(session, device_id: str, batch: Batch, now: datetime) -> tuple
                                   threshold_low=low, threshold_high=high,
                                   value_at_start=span.first_value, peak_value=span.peak))
                 changed = True
+            session.flush()
     return settled, changed
 
 

@@ -49,10 +49,10 @@ def send(sessions, at, received, temperature=26.0, ph=7.2, clarity=95.0):
     return result
 
 
-def outage(sessions, values, live=None):
+def outage(sessions, values, live=None, before=None):
     """Live until LOST, reconnect at BACK with the live sample first, then one stored sample a minute."""
     for i in range(24):
-        send(sessions, LOST - timedelta(seconds=5 * (23 - i)), LOST)
+        send(sessions, LOST - timedelta(seconds=5 * (23 - i)), LOST, **(before or {}))
     for i in range(24):
         assert send(sessions, BACK + timedelta(seconds=5 * i), BACK + timedelta(seconds=5 * i), **(live or {})) == IngestResult.STORED
     for minute in range(1, 360):
@@ -107,6 +107,17 @@ def test_live_incident_gets_its_real_start(sessions):
         assert len(list(db.scalars(select(TelegramMessage).join(Alert).where(Alert.alert_type == "ph")))) == 1
 
 
+def test_incident_open_at_the_cut_gets_its_real_end(sessions):
+    outage(sessions, lambda m: {"ph": 6.0 if m < 8 or 100 <= m < 110 else 7.5}, before={"ph": 6.25}, live={"ph": 7.5})
+    state = BackfillState()
+    assert check_backfills(sessions, state, NOW) == ["one"]
+    first, second = alerts(sessions)
+    assert close(first.started_at, LOST - timedelta(seconds=115)) and close(first.ended_at, LOST + timedelta(minutes=8))
+    assert first.peak_value == 6.0
+    assert close(second.started_at, LOST + timedelta(minutes=100)) and close(second.ended_at, LOST + timedelta(minutes=110))
+    assert check_backfills(sessions, BackfillState(), NOW) == [] and len(alerts(sessions)) == 2
+
+
 def test_clarity_uses_its_own_thirty_minute_rule_and_is_charted(sessions):
     outage(sessions, lambda m: {"clarity": 60 if 60 <= m < 80 or 200 <= m < 260 else 95})
     check_backfills(sessions, BackfillState(), NOW)
@@ -132,3 +143,18 @@ def test_resent_sample_is_ignored_and_does_not_reach_the_live_view(sessions):
     assert published == []
     with sessions() as db:
         assert len(list(db.scalars(select(Telemetry).where(Telemetry.sequence == 77)))) == 1
+
+
+def test_message_survives_a_long_server_outage(sessions):
+    outage(sessions, lambda m: {"ph": 6.0 if 100 <= m < 110 else 7.2})
+    check_backfills(sessions, BackfillState(), NOW)
+    sent = []
+    for reply in [Reply(0)] * 20 + [Reply(200)]:
+        with sessions.begin() as db:
+            for message in db.scalars(select(TelegramMessage).where(TelegramMessage.status == "pending")):
+                message.due_at = NOW
+        while deliver_one(sessions, lambda chat, text, url: sent.append(reply.status) or reply):
+            pass
+    assert sent.count(0) == 20 and sent[-1] == 200
+    with sessions() as db:
+        assert {m.status for m in db.scalars(select(TelegramMessage))} <= {"sent", "skipped"}

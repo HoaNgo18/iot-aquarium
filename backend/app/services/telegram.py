@@ -24,6 +24,7 @@ from app.services.sensor_errors import OFFLINE_SENSOR_MESSAGE, utc
 VN = timezone(timedelta(hours=7))
 POLL_SECONDS = 5  # Short enough for a clean shutdown
 MAX_ATTEMPTS = 5
+NETWORK_RETRY_HOURS = 24
 LINK_MINUTES = 10
 
 
@@ -187,7 +188,16 @@ def deliver_one(sessions, send=send_message) -> bool:
             return True
         if reply.status == 200:
             message.status, message.sent_at = "sent", datetime.now(timezone.utc)
-        elif reply.status in (0, 429) or reply.status >= 500:
+        elif reply.status == 0:
+            # The server itself may be offline, often on the same router as the device. This is not a
+            # refused message: keep it, and let _wanted drop it once it no longer matters.
+            waited = datetime.now(timezone.utc) - utc(message.created_at)
+            if waited > timedelta(hours=NETWORK_RETRY_HOURS):
+                message.status = "failed"
+            else:
+                message.attempts -= 1
+                message.due_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+        elif reply.status == 429 or reply.status >= 500:
             if message.attempts >= MAX_ATTEMPTS:
                 message.status = "failed"
             else:
