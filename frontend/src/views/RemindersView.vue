@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { useReminderCompletion } from '../composables/useReminderCompletion'
 import { api, jsonBody } from '../app/api'
 import { useSession } from '../app/session'
 import { dueLabel, monthDays, occurrences, reminderGroup, REPEAT_LABELS, shiftDays, shiftMonth, weekDays, type Occurrence } from '../app/reminders'
@@ -51,7 +52,8 @@ const todaySummary = computed(() => {
 })
 const next = computed(() => state.reminders.filter(item => !item.done_at && item.due_date > selected.value && item.due_date >= today.value).sort((a, b) => a.due_date.localeCompare(b.due_date))[0])
 const formOpen = ref(false), editing = ref<Reminder | null>(null), deleting = ref<Reminder | null>(null)
-const busy = ref(false), activeId = ref<number | null>(null), error = ref(''), deleteError = ref(''), actionError = ref('')
+const busy = ref(false), error = ref(''), deleteError = ref('')
+const { activeId, actionError, complete } = useReminderCompletion()
 const form = reactive({ title: '', tank_id: '', due_date: todayVN(), repeat: 'none' as Repeat, note: '' })
 function addOn(day: string) { selected.value = day; open() }
 function removeEditing() { deleting.value = editing.value; deleteError.value = ''; formOpen.value = false }
@@ -71,16 +73,6 @@ async function save() {
     formOpen.value = false; session.notify(editing.value ? 'Đã cập nhật nhắc việc.' : 'Đã thêm nhắc việc.'); await session.refresh(true)
   } catch (cause) { error.value = (cause as Error).message }
   finally { busy.value = false }
-}
-async function complete(item: Reminder) {
-  if (activeId.value != null) return
-  activeId.value = item.id; actionError.value = ''
-  try {
-    const saved = await api<Reminder>(`/reminders/${item.id}/${item.done_at ? 'reopen' : 'complete'}`, { method: 'POST', ...(item.done_at ? {} : { body: jsonBody({ due_date: item.due_date }) }) })
-    session.notify(item.done_at ? 'Đã mở lại nhắc việc.' : saved.repeat === 'none' ? 'Đã đánh dấu xong.' : `Đã xong · lần tới ${formatDate(saved.due_date, true)}`)
-    await session.refresh(true)
-  } catch (cause) { actionError.value = (cause as Error).message }
-  finally { activeId.value = null }
 }
 async function remove() {
   if (!deleting.value) return
@@ -104,7 +96,7 @@ async function remove() {
           <button type="button" class="shell-icon-button" :aria-label="view === 'week' ? 'Tuần trước' : 'Tháng trước'" @click="move(-1)"><AppIcon name="previous" :size="20" /></button>
           <button type="button" class="shell-icon-button" :aria-label="view === 'week' ? 'Tuần sau' : 'Tháng sau'" @click="move(1)"><AppIcon name="next" :size="20" /></button>
           <button v-if="!todayVisible" type="button" class="shell-text-button" @click="selected = today">Hôm nay</button>
-          <div class="views" role="group" aria-label="Kiểu xem"><button type="button" :aria-pressed="view === 'week'" @click="setView('week')">Tuần</button><button type="button" :aria-pressed="view === 'month'" @click="setView('month')">Tháng</button></div>
+          <div class="bank views" role="group" aria-label="Kiểu xem"><button type="button" :aria-pressed="view === 'week'" @click="setView('week')">Tuần</button><button type="button" :aria-pressed="view === 'month'" @click="setView('month')">Tháng</button></div>
         </header>
         <template v-if="view === 'week'">
           <section v-if="lateElsewhere.length" class="late-strip" aria-labelledby="late-title"><h3 id="late-title">Quá hạn từ tuần khác</h3><ul><ReminderCard v-for="row in lateElsewhere" :key="row.item.id" :row="row" :now="state.now" :busy="activeId != null" @complete="complete" @edit="open" /></ul></section>
@@ -141,26 +133,20 @@ async function remove() {
 </template>
 <style scoped>
 .planner { display:grid; gap:20px; grid-template-rows:minmax(min-content,1fr) }
-.calendar { display:flex; flex-direction:column; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg); min-width:0 }
-.calendar header { display:flex; align-items:center; flex-wrap:wrap; gap:0 4px; padding:10px 16px; --bar:#b9d3f5; --bar-text:#12233d; --bar-tabs:#ffffff59; --bar-tab:white; background:var(--bar); color:var(--bar-text); border-radius:var(--radius-lg) var(--radius-lg) 0 0 }
-:root:not([data-theme="light"]) .calendar header { --bar:#6ea8ff4d; --bar-text:var(--text); --bar-tabs:#0000002e; --bar-tab:#6ea8ff59 }
-.calendar header :is(h2,button) { color:var(--bar-text) }
-.calendar header .shell-icon-button { background:none }
-.calendar header :is(.shell-icon-button,.shell-text-button):hover { background:var(--bar-tabs) }
+.calendar { display:flex; flex-direction:column; min-width:0 }
+.calendar header { display:flex; align-items:center; flex-wrap:wrap; gap:0 4px; padding:10px 16px; background:color-mix(in srgb,var(--band) 42%,var(--plate-hi)); color:var(--ink); border-bottom:1px solid var(--line); border-radius:17px 17px 0 0 }
 .calendar h2 { margin:0 8px 0 0; font-size:18px }
-.views { display:flex; margin-left:auto; padding:3px; background:var(--bar-tabs); border-radius:var(--radius-md) }
-.views button { min-height:calc(var(--control-h) - 6px); padding:0 14px; border:0; border-radius:6px; background:none; color:var(--text); font:inherit; font-size:14px; cursor:pointer }
-.views button[aria-pressed="true"] { background:var(--bar-tab); font-weight:600 }
+.views { margin-left:auto }
 /* Today is a filled circle, the chosen day a soft one, and a coloured line means there is work. */
 .number { position:relative; display:grid; place-items:center; width:38px; height:38px; border-radius:50%; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums }
 .number::after { content:""; position:absolute; bottom:0; width:22px; height:2px; border-radius:1px }
 .is-due .number::after { background:var(--accent) }
 .is-late .number::after { background:var(--danger) }
 .is-done .number::after { background:var(--border-strong) }
-.is-today .number { background:var(--accent-strong); color:white }
+.is-today .number { background:var(--accent-strong); color:var(--on-enamel) }
 .is-today .number::after { bottom:-5px }
 .is-weekend .number,.names .is-weekend { color:var(--text-muted) }
-.is-today.is-weekend .number { color:white }
+.is-today.is-weekend .number { color:var(--on-enamel) }
 
 .week { flex:1; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid var(--border) }
 .week section { display:flex; flex-direction:column; gap:10px; min-width:0; min-height:260px; padding:12px 8px }
@@ -188,12 +174,12 @@ async function remove() {
 .big-day p { margin:4px 0 0; color:var(--text-secondary) }
 .agenda { min-width:0 }
 .agenda .shell-reminder-group { margin:0 0 20px }
-.agenda .shell-text-button { padding:0; min-height:0; text-align:left }
+.agenda .shell-text-button { padding:0; min-height:var(--control-h); text-align:left }
 .later { display:grid; place-items:center; flex:none; width:44px; height:44px; color:var(--text-muted) }
 .delete { margin-right:auto; color:var(--danger-text) }
 @media(min-width:1200px) {
   .planner.is-month { grid-template-columns:minmax(0,1fr) minmax(300px,.42fr) }
-  .agenda { padding:16px; background:var(--surface); box-shadow:var(--shadow-card); border-radius:var(--radius-lg) }
+  .agenda { padding:16px; background:var(--panel-fill); border:1px solid var(--line); box-shadow:var(--plate-shadow); border-radius:var(--radius-xl) }
   .agenda .shell-reminder-list { background:var(--surface-elevated); box-shadow:none }
 }
 @media(min-width:760px) {
@@ -211,5 +197,5 @@ async function remove() {
   .week ul { grid-column:2 }
   .add { grid-column:3; grid-row:1 }
 }
-@media(max-width:759px) { .planner { grid-template-rows:none } .calendar header { padding:10px 8px; gap:0 } .calendar h2 { margin:0 0 0 4px; font-size:15px; letter-spacing:-.02em; white-space:nowrap } .views { padding:0 } .views button { min-height:var(--control-h); padding:0 9px } }
+@media(max-width:759px) { .planner { grid-template-rows:none } .calendar header { padding:10px 8px; gap:0 } .calendar h2 { margin:0 0 0 4px; font-size:15px; letter-spacing:-.02em; white-space:nowrap } .views button { padding-inline:9px } }
 </style>

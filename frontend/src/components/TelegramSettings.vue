@@ -65,7 +65,7 @@ onMounted(refresh); onBeforeUnmount(stop)
 <style scoped>
 .telegram { display:grid; gap:14px; justify-items:start; font-size:14px }
 .telegram p { margin:0; line-height:1.55 }
-.telegram label { display:flex; gap:10px; align-items:center; min-height:32px; cursor:pointer }
+.telegram label { display:flex; gap:10px; align-items:center; min-height:var(--control-h); cursor:pointer }
 .telegram input { width:18px; height:18px; accent-color:var(--accent) }
 .buttons { display:flex; flex-wrap:wrap; gap:10px }
 .waiting { display:grid; gap:14px; justify-items:start }

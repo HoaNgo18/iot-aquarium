@@ -57,7 +57,7 @@ onBeforeUnmount(() => { controller.abort(); clearInterval(timer); document.remov
     </div>
     <dl v-else class="shell-readings"><div><dt>Nhiệt độ</dt><dd>{{ numberText(tank.latest?.temperature_c) }}<small> °C</small></dd></div><div><dt>pH</dt><dd>{{ numberText(tank.latest?.ph, 2) }}</dd><small v-if="tank.latest?.ph == null && tank.latest?.ph_mv != null">Chưa hiệu chuẩn</small></div><div><dt>Độ trong</dt><dd>{{ numberText(tank.latest?.clarity_pct, 0) }}<small> %</small></dd><small v-if="tank.latest?.clarity_pct != null">{{ clarityLabel(tank.latest.clarity_pct, tank.latest.clarity_state) }}</small></div></dl>
     <figure v-if="day && history" class="tank-day"><figcaption>Nhiệt độ 24 giờ qua <small>(°C)</small></figcaption>
-      <DayChart :trend="day" :name="temperature.name" :unit="temperature.unit" :decimals="1" :color="temperature.color" :end="history.at"/></figure>
+      <DayChart :trend="day" :name="temperature.name" :unit="temperature.unit" :decimals="1" :end="history.at"/></figure>
     <footer class="shell-card-actions"><a class="shell-button" :href="tankHref(tank.device_id)">Xem bể <AppIcon name="arrow" :size="17" /></a><small v-if="status.current" :title="formatStamp(tank.latest?.measured_at)">Cập nhật {{ relativeTime(tank.latest?.measured_at, now) }}</small><button type="button" class="shell-icon-button" :aria-label="`Sửa bể ${tank.name}`" title="Sửa bể" @click="emit('edit', tank)"><AppIcon name="edit" :size="19" /></button><button type="button" class="shell-icon-button" :aria-label="`Xoá bể ${tank.name}`" title="Xoá bể" @click="emit('remove', tank)"><AppIcon name="trash" :size="19" /></button></footer>
   </article>
 </template>

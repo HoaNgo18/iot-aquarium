@@ -19,4 +19,15 @@ const assets = (await readdir(assetsRoot, { recursive: true, withFileTypes: true
     .split(sep).map(encodeURIComponent).join('/'))
   .sort()
 
+// Resolve the same cached font files as the Vue app, even on the standalone offline page.
+const offlinePath = new URL('offline.html', dist)
+const offline = await readFile(offlinePath, 'utf8')
+const fonts = await readFile(new URL('../src/app/fonts.css', import.meta.url), 'utf8')
+const offlineFonts = fonts.replace(/url\(fonts\/([\w-]+)\.woff2\)/g, (_, name) => {
+  const file = assets.find(path => path.startsWith('/assets/' + name + '-') && path.endsWith('.woff2'))
+  if (!file) throw new Error('Missing offline font: ' + name)
+  return 'url(' + file + ')'
+})
+await writeFile(offlinePath, offline.replace('/* __OFFLINE_FONTS__ */', offlineFonts))
+
 await writeFile(workerPath, worker.replace(versionMarker, randomUUID()).replace(assetsMarker, JSON.stringify(assets)))

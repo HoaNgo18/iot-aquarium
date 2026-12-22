@@ -33,7 +33,7 @@ const limitText = computed(() => {
 const ticks = computed(() => {
   const step = width.value < 480 ? 2 : 1, hour = 3600000 * step
   const list = []
-  for (let t = Math.ceil(scale.value!.from / hour) * hour; t <= scale.value!.to; t += hour) if (Math.abs(x(t) - x(now.value)) > 44) list.push(t)
+  for (let t = Math.ceil(scale.value!.from / hour) * hour; t <= scale.value!.to; t += hour) if (x(t) < width.value - 22 && Math.abs(x(t) - x(now.value)) > 44) list.push(t)
   return list
 })
 const forecast = computed(() => {
@@ -56,6 +56,7 @@ function move(event: PointerEvent) {
   <figure ref="root" class="trend">
     <p v-if="!scale" class="trend-empty">Chưa có số đo {{ meta.name }} trong 6 giờ qua.</p>
     <template v-else>
+      <div class="glass chart-face">
       <svg :viewBox="`0 0 ${width} ${HEIGHT}`" :height="HEIGHT" role="img" :aria-label="`${meta.name} 6 giờ qua và dự báo 2 giờ tới. ${insights.metrics[metric].summary}`" @pointermove="move" @pointerdown="move" @pointerleave="$event.pointerType === 'mouse' && (hover = null)">
         <rect :x="x(now)" :y="TOP" :width="width - RIGHT - x(now)" :height="BOTTOM - TOP" class="future"/>
         <text :x="x(now) + 8" :y="TOP - 9" class="caption">Dự báo</text>
@@ -64,11 +65,12 @@ function move(event: PointerEvent) {
         <text v-for="tick in ticks" :key="tick" :x="x(tick)" :y="BOTTOM + 20" text-anchor="middle">{{ clock(tick) }}</text>
         <line :x1="LEFT" :x2="width - RIGHT" :y1="BOTTOM" :y2="BOTTOM" class="axis"/>
         <g v-for="(mark, i) in visibleMarks" :key="i"><line :x1="x(mark.at)" :x2="x(mark.at)" :y1="TOP" :y2="BOTTOM" class="mark"/><circle :cx="x(mark.at)" :cy="TOP" r="5" class="mark-dot"/><title>{{ mark.label }} · {{ formatStamp(mark.time) }}</title></g>
-        <path v-for="(path, i) in paths" :key="`p${i}`" :d="path" fill="none" :stroke="meta.color" stroke-width="2" stroke-linejoin="round"/>
+        <path v-for="(path, i) in paths" :key="`p${i}`" :d="path" fill="none" stroke="var(--on-glass)" stroke-width="2" stroke-linejoin="round"/>
         <g v-if="forecast"><path :d="forecast.area" class="cone"/><path :d="forecast.line" class="predicted"/><circle :cx="forecast.x" :cy="forecast.y" r="5" class="hit"/></g>
         <line :x1="x(now)" :x2="x(now)" :y1="TOP" :y2="BOTTOM" class="axis"/><text :x="x(now)" :y="BOTTOM + 20" text-anchor="middle" class="caption">{{ clock(now) }}</text>
-        <g v-if="hover"><line :x1="x(hover.time)" :x2="x(hover.time)" :y1="TOP" :y2="BOTTOM" class="axis"/><circle :cx="x(hover.time)" :cy="y(hover.value)" r="5" :fill="meta.color" class="ring"/></g>
+        <g v-if="hover"><line :x1="x(hover.time)" :x2="x(hover.time)" :y1="TOP" :y2="BOTTOM" class="axis"/><circle :cx="x(hover.time)" :cy="y(hover.value)" r="5" fill="var(--on-glass)" class="ring"/></g>
       </svg>
+      </div>
       <figcaption aria-live="off">
         <span v-if="hover"><b>{{ numberText(hover.value, meta.decimals) }} {{ meta.unit }}</b> lúc {{ clock(hover.time) }}</span>
         <span v-else-if="forecast">Dự kiến chạm ngưỡng khoảng <b>{{ clock(forecast.time) }}</b><template v-if="forecast.range"> (từ {{ clock(forecast.range[0]) }} đến {{ clock(forecast.range[1]) }})</template></span>
@@ -81,19 +83,18 @@ function move(event: PointerEvent) {
 </template>
 <style scoped>
 .trend { margin:0; min-width:0 }
-.trend svg { display:block; width:100%; height:250px; max-height:none; stroke:none; touch-action:pan-y }
-.trend text { font-size:12px; fill:var(--text-muted) }
-.trend .caption { fill:var(--text-secondary) }
+.trend .chart-face { margin:12px 0 8px }
+.trend svg { height:250px }
 .trend figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 20px; font-size:13px; color:var(--text-secondary); min-height:22px }
 .trend figcaption b { color:var(--text); font-variant-numeric:tabular-nums }
 .trend-empty { color:var(--text-secondary); padding:60px 0; text-align:center; margin:0 }
-.future { fill:var(--accent-soft) }
-.limit { stroke:var(--text-muted) }
-.axis { stroke:var(--border-strong) }
-.mark { stroke:var(--text-muted); stroke-dasharray:2 4 }
-.mark-dot { fill:var(--text-muted) }
-.cone { fill:var(--danger-soft); stroke:none }
-.predicted { fill:none; stroke:var(--danger); stroke-width:2; stroke-dasharray:6 4 }
-.hit { fill:var(--danger); stroke:var(--surface); stroke-width:2 }
-.ring { stroke:var(--surface); stroke-width:2 }
+.future { fill:var(--safe) }
+.limit { stroke:var(--on-glass-soft); stroke-dasharray:5 4 }
+.axis { stroke:var(--safe-edge) }
+.mark { stroke:var(--on-glass-soft); stroke-dasharray:2 4 }
+.mark-dot { fill:var(--on-glass) }
+.cone { fill:var(--out); fill-opacity:.24 }
+.predicted { fill:none; stroke:var(--out); stroke-width:2.5; stroke-dasharray:6 4 }
+.hit { fill:var(--out) }
+.hit,.ring { stroke:var(--glass-deep); stroke-width:1.5 }
 </style>

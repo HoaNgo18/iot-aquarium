@@ -1,51 +1,74 @@
-/* One look for every button: flat grey fill, a little lighter on hover, a small press on click. */
-:root { --control-h:40px; --fill:rgba(255,255,255,.09); --fill-hover:rgba(255,255,255,.15); --fill-press:rgba(255,255,255,.2); }
-:root[data-theme="light"] { --fill:rgba(15,23,42,.07); --fill-hover:rgba(15,23,42,.12); --fill-press:rgba(15,23,42,.17); }
-@media(pointer:coarse) { :root { --control-h:44px; } }
-
-.shell-button,.button,.header-alerts,.connection-pill,.shell-icon-button,.settings-icon-button,.alerts-dialog__close,.alert-row button,.shell-text-button,.settings-text-button {
-  min-height:var(--control-h); border:0; border-radius:8px; font:inherit; font-size:14px; font-weight:600; line-height:1.3; text-decoration:none; cursor:pointer;
-  transition:background-color .12s ease,color .12s ease,transform .12s ease;
+/* Các tên cũ dùng chung kiểu nút với .key và .bank. */
+:root { --control-h:38px; --square:40px; --option-h:34px; }
+@media(max-width:860px), (pointer:coarse) {
+  :root { --control-h:44px; --square:44px; --option-h:44px; }
 }
-:is(.shell-button,.button,.header-alerts,.shell-icon-button,.settings-icon-button,.alerts-dialog__close,.alert-row button,.shell-text-button,.settings-text-button):active:not(:disabled) { transform:scale(.96); }
 
-.shell-button,.shell-layout a.shell-button,.button,.button--secondary,.header-alerts,.alert-row button { padding:8px 16px; background:var(--fill); color:var(--text); }
-:is(.shell-button,.button,.button--secondary,.header-alerts,.alert-row button):hover:not(:disabled) { background:var(--fill-hover); }
-:is(.shell-button,.button,.button--secondary,.header-alerts,.alert-row button):active:not(:disabled) { background:var(--fill-press); }
-.alert-row button { padding:0 12px; font-size:13px; }
-
-:root .shell-button.is-primary,:root .shell-layout a.shell-button.is-primary,:root .button--primary { background:var(--accent-strong); color:white; }
-:root :is(.shell-button.is-primary,.button--primary):hover:not(:disabled) { background:color-mix(in srgb,var(--accent-strong) 88%,white); filter:none; }
-:root :is(.shell-button.is-primary,.button--primary):active:not(:disabled) { background:color-mix(in srgb,var(--accent-strong) 90%,black); }
-.shell-button.is-danger,.header-alerts.has-alerts { background:var(--danger-soft); color:var(--danger-text); }
-:is(.shell-button.is-danger,.header-alerts.has-alerts):hover:not(:disabled) { background:color-mix(in srgb,var(--danger) 22%,transparent); }
-
-/* Icon only: a circle. Its name appears in the tooltip (tooltip.ts). */
-.shell-icon-button,.settings-icon-button,.alerts-dialog__close { display:inline-grid; place-items:center; flex:none; width:var(--control-h); min-width:var(--control-h); height:var(--control-h); padding:0; border-radius:50%; background:var(--fill); }
-.shell-icon-button,.shell-layout a.shell-icon-button,.settings-icon-button,.alerts-dialog__close { color:var(--text); }
-:is(.shell-icon-button,.settings-icon-button,.alerts-dialog__close):hover:not(:disabled) { background:var(--fill-hover); color:var(--text); }
-:is(.shell-icon-button,.settings-icon-button,.alerts-dialog__close):active:not(:disabled) { background:var(--fill-press); }
-.shell-password .shell-icon-button { background:none; }
-
-.shell-text-button,.settings-text-button { padding:0 10px; background:none; color:var(--accent); }
-:is(.shell-text-button,.settings-text-button):hover:not(:disabled) { background:var(--fill); }
-.header-alerts { display:inline-flex; align-items:center; gap:6px; }
+:is(.key,.shell-button,.button,.header-alerts,.shell-icon-button,.settings-icon-button,.alerts-dialog__close,:where(.alert-row) button) {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:var(--control-h); padding:4px 15px;
+  border:1px solid var(--line); border-radius:9px;
+  background:linear-gradient(var(--plate-hi),var(--plate-lo));
+  box-shadow:var(--key-shadow); color:var(--ink);
+  font:inherit; font-weight:540; text-decoration:none; cursor:pointer;
+  transition:transform .12s cubic-bezier(.2,.8,.2,1),box-shadow .12s,filter .15s;
+  &:hover:not(:disabled) { filter:brightness(var(--key-hover)); }
+  &:active:not(:disabled) { transform:translateY(1px) scale(.985); box-shadow:var(--well-shadow); }
+  &:disabled { color:var(--soft); cursor:default; box-shadow:none; background:none; }
+  &[hidden] { display:none; }
+}
+.key { white-space:nowrap; }
+:is(.key.main,.shell-button.is-primary,.button--primary):not(:disabled) {
+  background:linear-gradient(var(--enamel-hi),var(--enamel));
+  color:var(--on-enamel); border-color:var(--enamel-edge);
+}
+.key.alert,.shell-button.is-danger,.header-alerts.has-alerts { color:var(--out-ink); border-color:var(--out-edge); }
+.key.sq,.shell-icon-button,.settings-icon-button,.alerts-dialog__close {
+  position:relative; flex:none; width:var(--square); padding:0;
+}
+.shell-icon-button > svg { flex:none; }
+.shell-password .shell-icon-button { background:none; border:0; box-shadow:none; }
 .header-alerts svg[hidden] { display:none; }
-.connection-pill { padding:6px 10px; background:none; font-weight:500; font-size:13px; }
-.connection-pill:hover { background:var(--fill); }
-:is(.shell-button,.button,.shell-icon-button,.shell-text-button,.settings-text-button):disabled { opacity:.5; cursor:not-allowed; }
+.alert-row button { flex:none; padding-inline:12px; font-size:13px; }
+.shell-text-button,.settings-text-button {
+  min-height:var(--control-h); padding:0 10px; border:0; border-radius:8px;
+  background:none; color:var(--accent); font:inherit; cursor:pointer;
+}
+.connection-pill { min-height:var(--control-h); border-radius:8px; }
+:is(.shell-text-button,.settings-text-button,.connection-pill):hover { background:var(--accent-soft); }
+:is(.shell-text-button,.settings-text-button):active { transform:translateY(1px); }
 
-/* Choices of which one is on. */
-.segmented,.views { padding:3px; border:0; border-radius:8px; background:var(--fill); }
-.segmented button { min-height:calc(var(--control-h) - 6px); padding:0 11px; border-radius:6px; color:var(--text-secondary); font-size:13px; transition:background-color .12s ease,color .12s ease; }
-.segmented button:hover { background:var(--fill); color:var(--text); }
-.segmented button.is-active,#export-csv .export-presets button[aria-pressed="true"] { background:var(--fill-hover); color:var(--text); font-weight:600; }
+:where(.bank,.segmented) {
+  display:inline-flex; padding:3px; gap:2px; border-radius:11px;
+  background:var(--plate-lo); box-shadow:var(--well-shadow); border:1px solid var(--line);
+}
+:where(.bank,.segmented) > :is(button,label) {
+  position:relative; display:grid; place-items:center; min-height:var(--option-h);
+  padding:0 14px; border:0; border-radius:7px; background:none; color:var(--soft);
+  font-weight:520; white-space:nowrap; cursor:pointer;
+  transition:background .15s,color .15s,transform .12s;
+  &:hover { color:var(--ink); }
+  &:active { transform:translateY(1px); }
+  &:is(.is-active,[aria-checked=true],[aria-pressed=true],:has(:checked)) {
+    background:linear-gradient(var(--enamel),var(--enamel-hi));
+    color:var(--on-enamel); box-shadow:0 1px 3px #0007 inset;
+    &::after {
+      content:""; position:absolute; left:50%; bottom:3px;
+      width:14px; height:2px; margin-left:-7px; background:#f3f1e6;
+    }
+  }
+}
+.choice label { flex:1; font-size:14px; }
+@media(max-width:360px) { .choice label { padding-inline:6px; } }
+.segmented button { font-size:13px; }
+:is(.shell-field input,.shell-field select,.shell-field textarea,.day-head select,.care-log-panel textarea,.settings-field input,.settings-field select):hover:not(:disabled) {
+  background-color:var(--surface-hover); border-color:var(--control-border);
+}
+:root :is(button,a,summary,input,textarea,select,[role=button]):focus-visible,
+.choice label:has(:focus-visible) { outline:2px solid currentColor; outline-offset:-3px; }
 
-/* Fields get a little lighter when used. Only keyboard users get a ring, and only on things that are not fields. */
-.shell-field :is(input,select,textarea),.chart-controls label,.day-head select,.care-log-panel textarea,.settings-field :is(input[type="number"],select),.input-shell { transition:background-color .12s ease,border-color .12s ease; }
-:is(.shell-field :is(input,select,textarea),.day-head select,.care-log-panel textarea,.settings-field :is(input[type="number"],select)):is(:hover,:focus):not(:disabled),:is(.chart-controls label,.input-shell):is(:hover,:focus-within) { background-color:var(--surface-hover); border-color:var(--control-border); box-shadow:none; }
-:root :is(input:not([type="checkbox"],[type="radio"],[type="range"]),select,textarea):is(:focus,:focus-visible) { outline:none; }
-:root :is(button,a,summary,[type="checkbox"],[type="radio"],[type="range"]):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-
-.app-tooltip { position:fixed; inset:auto; margin:0; max-width:min(260px,calc(100vw - 16px)); padding:7px 11px; border:0; border-radius:8px; background:#f1f4f7; color:#18212b; font:500 13px/1.35 var(--font-sans); pointer-events:none; box-shadow:0 4px 14px #0005; }
-:root[data-theme="light"] .app-tooltip { background:#1f2933; color:white; }
+.app-tooltip {
+  position:fixed; inset:auto; margin:0; max-width:min(260px,calc(100vw - 16px));
+  padding:7px 11px; border:0; border-radius:8px; background:var(--ink); color:var(--plate);
+  font:500 13px/1.35 var(--font-sans); pointer-events:none; box-shadow:var(--key-shadow);
+}

@@ -101,16 +101,18 @@ function move(event: PointerEvent, chart: typeof charts.value[number]) {
       <div class="plots" :style="{ gridTemplateColumns: `repeat(${columns},minmax(0,1fr))` }">
         <figure v-for="chart in charts" :key="chart.field">
           <figcaption v-if="charts.length > 1">{{ chart.name }}<small v-if="chart.unit"> ({{ chart.unit }})</small></figcaption>
+          <div class="glass chart-face">
           <svg :viewBox="`0 0 ${width} ${HEIGHT}`" :height="HEIGHT" role="img" :aria-label="describe(chart)" @pointermove="move($event, chart)" @pointerdown="move($event, chart)" @pointerleave="hover = null">
             <rect v-if="chart.band" :x="LEFT" :width="width - LEFT - RIGHT" :y="chart.band.top" :height="Math.max(0, chart.band.bottom - chart.band.top)" class="band"/>
             <g v-for="value in chart.scale.ticks" :key="value"><line :x1="LEFT" :x2="width - RIGHT" :y1="chart.y(value)" :y2="chart.y(value)" class="grid"/><text :x="LEFT - 8" :y="chart.y(value) + 4" text-anchor="end">{{ numberText(value, value % 1 ? 1 : 0) }}</text></g>
             <text v-for="tick in chart.ticks" :key="+tick.time" :x="x(+tick.time)" :y="BOTTOM + 26" text-anchor="middle">{{ tickText(tick) }}</text>
             <rect :x="period.x" :y="BOTTOM - 2" :width="period.width" height="6" rx="3" class="period"/>
             <g v-for="mark in marks" :key="mark.x"><title>{{ mark.title }}</title><line :x1="mark.x" :x2="mark.x" :y1="TOP - 10" :y2="BOTTOM" class="mark"/><text :x="mark.x + (mark.left ? -6 : 6)" :y="TOP - 12" :text-anchor="mark.left ? 'end' : 'start'" class="mark-text">{{ mark.text }}</text></g>
-            <path v-for="(path, i) in chart.paths" :key="i" :d="path" :stroke="chart.color"/>
-            <g v-for="label in chart.labels" :key="label.x"><circle :cx="label.x" :cy="label.y" r="5" :fill="label.outside ? 'var(--danger)' : chart.color"/><text :x="Math.min(Math.max(label.x, LEFT + 18), width - 18)" :y="label.textY" text-anchor="middle" class="value">{{ label.text }}</text></g>
-            <g v-if="hover?.field === chart.field"><line :x1="x(hover.point.time)" :x2="x(hover.point.time)" :y1="TOP" :y2="BOTTOM" class="mark"/><circle :cx="x(hover.point.time)" :cy="chart.y(hover.point.value)" r="6" :fill="chart.color"/></g>
+            <path v-for="(path, i) in chart.paths" :key="i" :d="path" stroke="var(--on-glass)"/>
+            <g v-for="label in chart.labels" :key="label.x"><circle :cx="label.x" :cy="label.y" r="5" :fill="label.outside ? 'var(--out)' : 'var(--on-glass)'"/><text :x="Math.min(Math.max(label.x, LEFT + 18), width - 18)" :y="label.textY" text-anchor="middle" class="value">{{ label.text }}</text></g>
+            <g v-if="hover?.field === chart.field"><line :x1="x(hover.point.time)" :x2="x(hover.point.time)" :y1="TOP" :y2="BOTTOM" class="mark"/><circle :cx="x(hover.point.time)" :cy="chart.y(hover.point.value)" r="6" fill="var(--on-glass)"/></g>
           </svg>
+          </div>
           <p v-if="hover?.field === chart.field" class="tip" :style="{ left: `${Math.max(64, Math.min(width - 64, x(hover.point.time)))}px` }"><b>{{ numberText(hover.point.value, chart.decimals) }} {{ chart.unit }}</b> lúc {{ clockTime(hover.point.time) }}</p>
         </figure>
       </div>
@@ -128,16 +130,13 @@ function move(event: PointerEvent, chart: typeof charts.value[number]) {
 .plots figure { position:relative; min-width:0; margin:0 }
 .plots figcaption { font-size:14px; font-weight:600 }
 .plots figcaption small { font-size:13px; font-weight:400; color:var(--text-secondary) }
-.plots svg { display:block; width:100%; height:260px; stroke:none; touch-action:pan-y }
+.plots svg { display:block; height:260px }
 .plots path { fill:none; stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round }
-.plots text { fill:var(--chart-axis); font-size:12px; font-variant-numeric:tabular-nums }
-.plots circle { stroke:var(--surface); stroke-width:2 }
-.plots .value { fill:var(--text); font-size:13px; font-weight:600; paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round }
-.plots .mark-text { fill:var(--text); font-weight:500 }
-.grid { stroke:var(--border) }
-.mark { stroke:var(--text-muted) }
-.band,.band-key { fill:color-mix(in srgb,var(--accent) 17%,transparent); background:color-mix(in srgb,var(--accent) 24%,transparent) }
-.period,.period-key { fill:var(--danger); background:var(--danger) }
+.plots circle { stroke:var(--glass-deep); stroke-width:1.5 }
+.mark { stroke:var(--safe-edge); stroke-dasharray:3 3 }
+.band-key { background:var(--band) }
+.period { fill:var(--out) }
+.period-key { background:var(--danger) }
 .chart-legend { padding:4px 0 0 }
-.tip { position:absolute; top:0; margin:0; padding:6px 10px; transform:translateX(-50%); white-space:nowrap; font-size:13px; line-height:1.3; color:var(--text); background:var(--surface-active); border-radius:8px; box-shadow:0 4px 14px #0005; pointer-events:none }
+.tip { position:absolute; top:0; margin:0; padding:6px 10px; transform:translateX(-50%); white-space:nowrap; font-size:13px; line-height:1.3; color:var(--text); background:var(--surface-active); border-radius:8px; border:1px solid var(--line); pointer-events:none }
 </style>

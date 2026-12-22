@@ -31,5 +31,5 @@ const emit = defineEmits<{ complete: [item: Reminder]; edit: [item: Reminder] }>
 .is-done strong { text-decoration:line-through; color:var(--text-muted) }
 .is-repeat { border-style:dashed; background:none }
 .is-repeat .body { padding-left:12px }
-@media(pointer:coarse) { .tick { width:44px; height:44px } .body { min-height:44px } }
+@media(max-width:860px),(pointer:coarse) { .tick { width:44px; height:44px } .body { min-height:44px } }
 </style>

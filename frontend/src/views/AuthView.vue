@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import FishLogo from '../components/FishLogo.vue'
 import { ref, watch, nextTick, onMounted, computed } from 'vue'
 import { api, jsonBody } from '../app/api'
 import { useSession } from '../app/session'
 import type { User } from '../app/types'
 import PasswordField from '../components/PasswordField.vue'
 import AppIcon from '../components/AppIcon.vue'
-import AquariumScene from '../components/AquariumScene.vue'
+const waves = ['#91b39b', '#598f79', '#32715f', '#175849', '#0a4137'].map((fill, i) => {
+  const y = 430 + i * 68
+  const curve = `M-20 ${y} Q320 ${y + (i % 2 ? 180 : -90)} 660 ${y + 55} T1320 ${y + 8}`
+  return { fill, curve }
+})
+
 const session = useSession()
 const mode = ref<'login' | 'register'>('login')
 const username = ref(''), name = ref(''), password = ref(''), confirmation = ref('')
@@ -42,17 +48,22 @@ async function submit() {
 }
 </script>
 <template>
-  <main class="shell-auth auth-with-intro">
-    <section class="auth-introduction">    <div class="shell-auth-brand"><img class="shell-brand-mark" src="/icons/icon.svg" alt="" width="42" height="42" /><strong>AquaSense</strong></div>
-    <h2>Hiểu bể cá. Chăm sóc tốt hơn.</h2>
-    <p>Nhiệt độ, pH và độ trong của nước, theo dõi suốt ngày. AquaSense báo ngay khi bể cần bạn.</p>
-    <AquariumScene compact class="auth-scene" aria-hidden="true" :temperature="26" :ph="7.2" :clarity="95" clarity-state="clear" online :alert="false"/>
-</section>
-    <section class="shell-auth-card" aria-labelledby="auth-title">
-      <h1 id="auth-title">{{ mode === 'login' ? 'Chào mừng trở lại' : 'Bắt đầu với AquaSense' }}</h1><p class="shell-muted">{{ mode === 'login' ? 'Đăng nhập để theo dõi bể cá của bạn.' : 'Tạo tài khoản để kết nối bể cá đầu tiên.' }}</p>
+  <main class="shell-auth">
+    <div class="tide">
+      <svg class="waves" viewBox="0 0 1280 800" preserveAspectRatio="none" aria-hidden="true">
+        <g v-for="wave in waves" :key="wave.fill">
+          <path :d="wave.curve + ' V900H-20Z'" :fill="wave.fill"/>
+          <path v-for="n in 22" :key="n" :d="wave.curve" :transform="`translate(0 ${(n - 1) * 5})`"
+            fill="none" stroke="#f7efd0" stroke-opacity=".35" stroke-width="1.5"/>
+        </g>
+      </svg>
+      <div class="shell-auth-brand"><FishLogo /><strong>AquaSense</strong></div>
+    </div>
+    <section class="shell-auth-card" :class="{ registering: mode === 'register' }" aria-labelledby="auth-title">
+      <h1 id="auth-title" class="sr-only">{{ mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản' }}</h1>
       <form id="auth-panel" aria-labelledby="auth-title" class="shell-form" novalidate :aria-busy="busy" @submit.prevent="submit">
         <label v-if="mode === 'register'" class="shell-field">Tên hiển thị<input id="auth-display-name" v-model="name" autocomplete="name" maxlength="64" :disabled="busy" required placeholder="Tên của bạn" /></label>
-        <label class="shell-field">Tên đăng nhập<input id="auth-username" v-model="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" :disabled="busy" required placeholder="Ví dụ: hoa.ngo" /></label>
+        <label class="shell-field">Tên đăng nhập<input id="auth-username" v-model="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" :disabled="busy" required /></label>
         <PasswordField v-model="password" label="Mật khẩu" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :disabled="busy" />
         <PasswordField v-if="mode === 'register'" v-model="confirmation" label="Nhập lại mật khẩu" autocomplete="new-password" :disabled="busy" />
         <template v-if="mode === 'register' && needsDevice">
@@ -65,9 +76,33 @@ async function submit() {
         <button type="submit" class="shell-button is-primary shell-full" :disabled="busy">{{ busy ? 'Đang xử lý…' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản' }}<AppIcon v-if="!busy" name="arrow" :size="19" /></button>
       </form>
       <p v-if="registrationMode !== 'closed' || mode === 'register'" class="shell-auth-switch">
-        <span>{{ mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?' }}</span>
         <button type="button" :disabled="busy" @click="switchMode(mode === 'login' ? 'register' : 'login')">{{ mode === 'login' ? 'Tạo tài khoản' : 'Đăng nhập' }}</button>
       </p>
     </section>
   </main>
 </template>
+
+<style scoped>
+.tide {
+  position:sticky; top:0; height:100dvh; container-type:size;
+  background:#164f40; color:#fff6dc; overflow:hidden;
+}
+.tide::before {
+  content:""; position:absolute; left:74.85%; top:53.875%; transform:translate(-50%,-50%);
+  width:min(21cqw,17cqh); aspect-ratio:1; border-radius:50%; background:#f9aa77;
+}
+.waves { position:absolute; inset:0; width:100%; height:100%; stroke:none }
+.shell-auth-brand {
+  position:absolute; top:17%; width:100%; display:flex; align-items:center; flex-direction:column;
+  font-size:clamp(34px,4.3vw,72px); letter-spacing:-.04em; font-variation-settings:"FLAR" 100;
+}
+.shell-auth-brand strong { font-weight:660 }
+.shell-auth-brand .fish-logo { width:1.9em; height:auto }
+@media(max-width:760px) {
+  .tide { position:relative; height:calc(190px + env(safe-area-inset-top)) }
+  .shell-auth-brand {
+    top:env(safe-area-inset-top); height:125px; justify-content:center;
+    flex-direction:row; gap:10px; font-size:30px;
+  }
+}
+</style>
