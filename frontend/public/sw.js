@@ -3,7 +3,8 @@ const CACHE_VERSION = '__AQUASENSE_BUILD__'
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION
 const CORE_FILES = ['/index.html', '/offline.html', '/manifest.webmanifest',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png']
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/icons/favicon.svg',
+  '/icons/favicon-16.png', '/icons/favicon-20.png', '/icons/favicon-24.png', '/icons/favicon-32.png']
 const BUILD_ASSETS = /* __AQUASENSE_ASSETS__ */ []
 const BRAND_FILES = new Set(CORE_FILES.filter(path => path.startsWith('/icons/') || path === '/manifest.webmanifest'))
 
