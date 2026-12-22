@@ -44,7 +44,7 @@ onMounted(refresh); onBeforeUnmount(stop)
       <p v-else-if="step === 'off'">Máy chủ chưa bật thông báo Telegram.</p>
       <template v-else-if="step === 'linked'">
         <strong>Đã kết nối</strong>
-        <label><input type="checkbox" :checked="status!.notify_forecast" :disabled="busy" @change="save({ notify_forecast: !status!.notify_forecast })"/> Báo sớm khi dự báo sắp chạm ngưỡng</label>
+        <label><input type="checkbox" :checked="status!.notify_forecast" :disabled="busy" @change="save({ notify_forecast: !status!.notify_forecast })"/> Báo sớm khi sắp chạm ngưỡng hoặc khác thường lệ</label>
         <label><input type="checkbox" :checked="status!.notify_recovery" :disabled="busy" @change="save({ notify_recovery: !status!.notify_recovery })"/> Báo khi bể trở lại bình thường</label>
         <div class="buttons"><button type="button" class="shell-button" :disabled="busy" @click="test">Gửi tin thử</button><button type="button" class="shell-button" :disabled="busy" @click="removing = true">Ngắt kết nối</button></div>
       </template>

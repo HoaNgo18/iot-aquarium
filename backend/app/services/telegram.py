@@ -5,19 +5,22 @@ Run one backend process only. Telegram rejects two processes polling the same bo
 import asyncio
 import json
 import logging
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.domain.advice import NAMES, decimal, duration
-from app.domain.incidents import category
+from app.domain.advice import NAMES, amount, decimal, duration
+from app.domain.incidents import EARLY, category, excursion, metric_for, water_metric
 from app.domain.sensor_health import SENSOR_LABELS
-from app.models import Alert, Tank, TelegramLink, TelegramMessage
+from app.models import Alert, Tank, TelegramLink, TelegramMessage, Telemetry
+from app.services.device_settings import effective_settings
 from app.services.insights import build_insights, explain_incident
 from app.services.sensor_errors import OFFLINE_SENSOR_MESSAGE, utc
 
@@ -26,6 +29,11 @@ POLL_SECONDS = 5  # Short enough for a clean shutdown
 MAX_ATTEMPTS = 5
 NETWORK_RETRY_HOURS = 24
 LINK_MINUTES = 10
+SENSOR_DELAY_SECONDS = 60  # A probe being moved loses a reading or two. Skipped if it recovers by then.
+
+WORSE_STEP = {"temperature": 2.0, "ph": 0.5, "clarity": 15.0}  # Further from the limit than last told
+WORSE_GAP = timedelta(minutes=10)
+WORSE_CHECK_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -77,7 +85,11 @@ def _queue(session, alert, kind):
     connection = session.connection()
     users = connection.execute(select(TelegramLink.user_id).join(Tank, Tank.owner_id == TelegramLink.user_id).where(
         Tank.device_id == alert.device_id, TelegramLink.chat_id.is_not(None), TelegramLink.blocked.is_(False))).scalars().all()
-    delay = get_settings().notify_offline_delay_seconds if alert.alert_type == "offline" and kind == "opened" else 0
+    delay = 0
+    if kind == "opened" and alert.alert_type == "offline":
+        delay = get_settings().notify_offline_delay_seconds
+    elif kind == "opened" and category(alert.alert_type) == "sensor":
+        delay = SENSOR_DELAY_SECONDS
     for user_id in users:
         exists = connection.scalar(select(TelegramMessage.alert_id).where(
             TelegramMessage.alert_id == alert.id, TelegramMessage.user_id == user_id, TelegramMessage.kind == kind))
@@ -87,8 +99,63 @@ def _queue(session, alert, kind):
                 created_at=now, due_at=now + timedelta(seconds=delay)))
 
 
-def _metric(alert_type: str) -> str:
-    return {"turbidity": "clarity"}.get(alert_type, alert_type)
+def _start(session: Session, alert: Alert) -> tuple[float | None, float | None, float | None]:
+    """First reading and limits of an alert. Alerts older than migration 0010 did not store them."""
+    if alert.value_at_start is not None and (alert.threshold_low is not None or alert.threshold_high is not None):
+        return alert.value_at_start, alert.threshold_low, alert.threshold_high
+    settings, _ = effective_settings(session, alert.device_id)
+    low, high = {"temperature": (settings.temperature_min_c, settings.temperature_max_c),
+                 "ph": (settings.ph_min, settings.ph_max), "clarity": (settings.cloudy_below_pct, None)}[alert.alert_type]
+    column = getattr(Telemetry, metric_for(alert.alert_type))
+    first = session.scalar(select(column).where(
+        Telemetry.device_id == alert.device_id, Telemetry.measured_at >= alert.started_at,
+        column.is_not(None)).order_by(Telemetry.measured_at, Telemetry.id).limit(1))
+    return first, low, high
+
+
+def queue_worse(sessions) -> None:
+    """An alert is told once when it opens, so tell again when the water moves much further away."""
+    now = datetime.now(timezone.utc)
+    with sessions.begin() as db:
+        rows = db.execute(select(Alert, TelegramLink).join(Tank, Tank.device_id == Alert.device_id).join(
+            TelegramLink, TelegramLink.user_id == Tank.owner_id).where(
+            Alert.ended_at.is_(None), Alert.alert_type.in_(WORSE_STEP),
+            TelegramLink.chat_id.is_not(None), TelegramLink.blocked.is_(False))).all()
+        for alert, link in rows:
+            opened = db.get(TelegramMessage, (alert.id, link.user_id, "opened"))
+            if opened is not None and opened.status == "pending":
+                continue
+            worse = db.get(TelegramMessage, (alert.id, link.user_id, "worse"))
+            if worse is not None and (worse.status == "pending" or now - utc(worse.sent_at or worse.created_at) < WORSE_GAP):
+                continue
+            # The middle of three readings, so that one bad sample never sends a message.
+            column = getattr(Telemetry, metric_for(alert.alert_type))
+            latest = list(db.scalars(select(column).where(
+                Telemetry.device_id == alert.device_id, Telemetry.measured_at >= now - timedelta(minutes=5),
+                column.is_not(None)).order_by(Telemetry.measured_at.desc(), Telemetry.id.desc()).limit(3)))
+            if len(latest) < 3:
+                continue
+            value = median(latest)
+            first, *limits = _start(db, alert)
+            told = worse.value if worse is not None and worse.status == "sent" else first
+            if excursion(value, *limits) - excursion(told, *limits) < WORSE_STEP[alert.alert_type]:
+                continue
+            if worse is None:
+                worse = TelegramMessage(alert_id=alert.id, user_id=link.user_id, kind="worse")
+                db.add(worse)
+            worse.status, worse.attempts, worse.value = "pending", 0, value
+            worse.created_at = worse.due_at = now
+
+
+def worse_text(tank_name: str, alert: Alert, value: float, start: tuple) -> str:
+    metric = alert.alert_type
+    first, minimum, maximum = start
+    low = minimum is not None and value < minimum
+    limit = minimum if low else maximum
+    when = utc(alert.started_at).astimezone(VN).strftime("%H:%M %d/%m")
+    return (f"⚠️ {tank_name}\n{NAMES[metric]} đang {'giảm' if low else 'tăng'} thêm, hiện {amount(metric, value)} "
+            f"(mức {'tối thiểu' if low else 'tối đa'} {amount(metric, limit)}).\n"
+            f"Lúc bắt đầu, {when}: {amount(metric, first)}.")
 
 
 def opened_text(tank_name: str, alert: Alert, advice: list[dict]) -> str:
@@ -101,7 +168,7 @@ def opened_text(tank_name: str, alert: Alert, advice: list[dict]) -> str:
         body = f"Đầu dò {label} không gửi số đo hợp lệ. Đây không phải dấu hiệu nước có vấn đề."
     else:
         body = alert.message
-    icon = "🔮" if alert.alert_type.startswith("forecast_") else "⚠️"
+    icon = "🔮" if alert.alert_type.startswith(EARLY) else "⚠️"
     lines = [f"{icon} {tank_name}", body, f"Từ {when}"]
     if advice:
         lines += ["", f"Có thể do: {advice[0]['cause']}.", f"Nên làm: {advice[0]['check']}"]
@@ -124,7 +191,7 @@ def closed_text(tank_name: str, alert: Alert) -> str:
     kind = category(alert.alert_type)
     subject = ("Thiết bị đã kết nối lại" if kind == "connectivity"
                else f"Đầu dò {SENSOR_LABELS.get(alert.alert_type.removeprefix('sensor_error_'), 'cảm biến')} đã đo lại được" if kind == "sensor"
-               else f"{NAMES[_metric(alert.alert_type)]} đã trở lại bình thường")
+               else f"{NAMES[water_metric(alert.alert_type)]} đã trở lại bình thường")
     lasted = duration((utc(alert.ended_at) - utc(alert.started_at)).total_seconds())
     return f"✅ {tank_name}\n{subject} sau khoảng {lasted}."
 
@@ -147,16 +214,18 @@ def status_text(session: Session, user_id: int) -> str:
 
 
 def _wanted(session: Session, message: TelegramMessage, alert: Alert, link: TelegramLink) -> bool:
-    forecast = alert.alert_type.startswith("forecast_")
+    early = alert.alert_type.startswith(EARLY)
     if message.kind == "opened" and found_later(alert):
         return True
     if message.kind == "opened":
-        return alert.ended_at is None and alert.acknowledged_at is None and (link.notify_forecast or not forecast)
+        return alert.ended_at is None and alert.acknowledged_at is None and (link.notify_forecast or not early)
+    if message.kind == "worse":
+        return alert.ended_at is None
     if alert.message == OFFLINE_SENSOR_MESSAGE:
         return False  # Closed because the device went offline, the probe did not recover.
-    # Only report recovery for incidents the person was told about. A forecast has no recovery.
-    opened = session.get(TelegramMessage, (alert.id, message.user_id, "opened"))
-    return link.notify_recovery and not forecast and opened is not None and opened.status == "sent"
+    # Only report recovery for incidents the person was told about. An early warning has no recovery.
+    told = [session.get(TelegramMessage, (alert.id, message.user_id, kind)) for kind in ("opened", "worse")]
+    return link.notify_recovery and not early and any(row is not None and row.status == "sent" for row in told)
 
 
 def deliver_one(sessions, send=send_message) -> bool:
@@ -175,6 +244,7 @@ def deliver_one(sessions, send=send_message) -> bool:
             return True
         text = (past_text(tank.name, alert) if message.kind == "opened" and found_later(alert)
                 else opened_text(tank.name, alert, explain_incident(db, tank, alert)) if message.kind == "opened"
+                else worse_text(tank.name, alert, message.value, _start(db, alert)) if message.kind == "worse"
                 else closed_text(tank.name, alert))
         url = f"{get_settings().app_public_url.rstrip('/')}/#/incidents/{alert.device_id}/{alert.id}"
         chat_id = link.chat_id
@@ -251,8 +321,12 @@ def process_updates(sessions, updates: list[dict], send=send_message) -> int | N
 
 
 async def dispatch(sessions):
+    checked = 0.0
     while True:
         try:
+            if time.monotonic() - checked >= WORSE_CHECK_SECONDS:
+                checked = time.monotonic()
+                await asyncio.to_thread(queue_worse, sessions)
             if await asyncio.to_thread(deliver_one, sessions):
                 continue
         except Exception:

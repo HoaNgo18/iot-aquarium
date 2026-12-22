@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -68,6 +69,20 @@ class AccountAndTankApiTests(unittest.TestCase):
         context = TestClient(self.app)
         self.addCleanup(context.__exit__, None, None, None)
         return context.__enter__()
+
+    def test_avatar_is_private_small_jpeg(self):
+        def url(data, kind="jpeg"):
+            return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+
+        picture = url(b"\xff\xd8\xff" + b"0" * 500)
+        self.assertEqual(self.client.put("/api/v1/auth/avatar", json={"image": picture}).status_code, 401)
+        self.assertIsNone(self.register().json()["avatar"])
+        for bad in [url(b"<svg onload=alert(1)>", "svg+xml"), url(b"GIF89a"), url(b"\xff\xd8\xff" + b"0" * 100_001), "https://example.com/a.jpg", "data:image/jpeg;base64,???"]:
+            self.assertEqual(self.client.put("/api/v1/auth/avatar", json={"image": bad}).status_code, 422, bad[:40])
+        self.assertEqual(self.client.put("/api/v1/auth/avatar", json={"image": picture}).json()["avatar"], picture)
+        self.assertEqual(self.client.get("/api/v1/auth/me").json()["avatar"], picture)
+        self.assertIsNone(self.register(self.other_client(), "lan").json()["avatar"])
+        self.assertIsNone(self.client.delete("/api/v1/auth/avatar").json()["avatar"])
 
     def register(self, client=None, username="hoa", password="matkhau-123"):
         client = client or self.client

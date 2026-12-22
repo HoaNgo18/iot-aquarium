@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nearestPoint, telegramStep, trendScale } from '../src/app/insights.ts'
+import { nearestPoint, telegramStep, trendScale, usualNotes } from '../src/app/insights.ts'
 import { incidentStatus } from '../src/app/incidents.ts'
 
 test('a nearby limit joins the scale, a far one does not flatten the line', () => {
@@ -28,4 +28,14 @@ test('Telegram steps', () => {
 })
 test('a finished forecast is not called a recovery', () => {
   assert.equal(incidentStatus({ ended_at: 'x', acknowledged_at: null, alert_type: 'forecast_ph' }).condition, 'Đã kết thúc')
+  assert.equal(incidentStatus({ ended_at: 'x', acknowledged_at: null, alert_type: 'unusual_ph' }).condition, 'Đã kết thúc')
+  assert.equal(incidentStatus({ ended_at: 'x', acknowledged_at: null, alert_type: 'ph' }).condition, 'Đã phục hồi')
+})
+test('usual level: one line per card, one shared line while learning', () => {
+  const usual = (days, expected = null) => ({ ready: expected != null, days, days_needed: 4, expected, low: null, high: null, direction: null })
+  const item = (temperature, ph, clarity) => ({ metrics: { temperature: { usual: temperature }, ph: { usual: ph }, clarity: { usual: clarity } } })
+  assert.deepEqual(usualNotes(item(usual(5, 26.23), usual(5, 7.1), usual(0))), { metrics: { temperature: 'Thường lệ giờ này 26,2 °C', ph: 'Thường lệ giờ này 7,10' }, learning: '' })
+  assert.equal(usualNotes(item(usual(2), usual(1), usual(0))).learning, 'Đang học nhịp riêng của bể: 2/4 ngày có đủ số đo.')
+  // Offline, or a server that does not send the field yet.
+  for (const quiet of [null, item(null, null, null), item()]) assert.deepEqual(usualNotes(quiet), { metrics: {}, learning: '' })
 })

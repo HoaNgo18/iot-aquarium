@@ -158,3 +158,16 @@ def test_message_survives_a_long_server_outage(sessions):
     assert sent.count(0) == 20 and sent[-1] == 200
     with sessions() as db:
         assert {m.status for m in db.scalars(select(TelegramMessage))} <= {"sent", "skipped"}
+
+
+def test_brief_probe_dropout_is_not_messaged(sessions):
+    for seconds, temperature in ((0, 26), (5, None), (10, 26)):
+        send(sessions, BACK + timedelta(seconds=seconds), BACK, temperature=temperature)
+    with sessions.begin() as db:
+        [message] = [m for m in db.scalars(select(TelegramMessage)) if m.kind == "opened"]
+        assert (message.due_at - message.created_at).total_seconds() == 60
+        message.due_at = NOW
+    sent = []
+    while deliver_one(sessions, lambda chat, text, url: sent.append(text) or Reply(200)):
+        pass
+    assert sent == []

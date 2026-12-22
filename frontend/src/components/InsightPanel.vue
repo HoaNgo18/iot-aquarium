@@ -8,6 +8,7 @@ import TrendChart from './TrendChart.vue'
 
 // Shown only when there is something to do. Current values and connection state are already on the cards below.
 const props = defineProps<{ tankId: number; deviceId: string }>()
+const emit = defineEmits<{ loaded: [insights: Insights | null] }>()
 const insights = ref<Insights | null>(null), rows = ref<Record<string, any>[]>([]), limits = ref<Record<string, any>>({}), logs = ref<CareLog[]>([])
 const controller = new AbortController()
 const metric = computed(() => insights.value?.focus && insights.value.metrics[insights.value.focus].forecast ? insights.value.focus : null)
@@ -36,7 +37,8 @@ async function load() {
       rows.value = history; limits.value = settings.values; logs.value = care
     }
     insights.value = result
-  } catch { if (!controller.signal.aborted) insights.value = null } // An old verdict is worse than none.
+    emit('loaded', result)
+  } catch { if (!controller.signal.aborted) { insights.value = null; emit('loaded', null) } } // An old verdict is worse than none.
   finally { busy = false }
 }
 const timer = setInterval(load, 30000)

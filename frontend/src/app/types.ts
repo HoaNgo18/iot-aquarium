@@ -1,6 +1,6 @@
 import type { AlertRecord, TelemetryReading, Thresholds } from '../types/monitoring'
 
-export interface User { id: number; username: string; display_name: string }
+export interface User { id: number; username: string; display_name: string; avatar?: string | null }
 export interface Tank {
   id: number
   name: string

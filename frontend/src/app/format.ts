@@ -17,6 +17,9 @@ export function formatStamp(value: string | null | undefined): string {
   if (!value || !Number.isFinite(Date.parse(value))) return 'Chưa có thời điểm đo'
   return new Intl.DateTimeFormat('vi-VN', { timeZone: VN_ZONE, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value))
 }
+export function clockTime(time: number): string {
+  return new Intl.DateTimeFormat('vi-VN', { timeZone: VN_ZONE, hour: '2-digit', minute: '2-digit' }).format(new Date(time))
+}
 export function relativeTime(value: string | null | undefined, now = Date.now()): string {
   if (!value || !Number.isFinite(Date.parse(value))) return 'chưa có mẫu'
   const age = Math.floor((now - Date.parse(value)) / 1000)

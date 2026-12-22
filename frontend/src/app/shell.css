@@ -15,6 +15,7 @@
 .shell-page p { line-height:1.7; }
 .shell-page-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; margin:0 0 30px; }
 .shell-page-heading p:last-child { margin:9px 0 0; }
+.shell-heading-actions { display:flex; flex-wrap:wrap; gap:10px; }
 .shell-page-heading .shell-eyebrow { margin-bottom:9px; }
 .shell-layout a,.shell-auth a { color:var(--accent); }
 .shell-layout button,.shell-auth button,.shell-dialog button { min-height:44px; }
@@ -59,6 +60,9 @@
 .shell-chip { display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:20px; padding:4px 9px; font-size:12px; line-height:1.5; color:var(--text-secondary); white-space:normal; text-align:center; }
 .shell-chip.is-normal { background:var(--accent-soft); border-color:transparent; color:color-mix(in srgb,var(--accent) 85%,var(--text)); }
 .shell-chip.is-warning { background:var(--warning-soft); border-color:transparent; color:var(--warning-text); }
+.shell-chip.is-alert { background:var(--danger-soft); border-color:transparent; color:var(--danger-text); }
+.shell-chip.is-offline { background:transparent; border:1px dashed var(--border-strong); color:var(--text-secondary); }
+.shell-chip .shell-icon { margin-right:6px; }
 .shell-error { font-size:13px; color:var(--danger-text); line-height:1.6; margin:0; overflow-wrap:anywhere; }
 .shell-success { font-size:13px; color:var(--accent); margin:0; }
 .shell-error-box { padding:16px 20px; margin-bottom:20px; border:1px solid var(--danger); background:var(--danger-soft); border-radius:var(--radius-md); color:var(--danger-text); display:flex; align-items:center; justify-content:space-between; gap:16px; }
@@ -99,7 +103,9 @@
 .shell-readings dd { margin:0; font-size:21px; line-height:1.3; font-weight:600; font-variant-numeric:tabular-nums; }
 .shell-readings small { color:var(--text-secondary); font-size:12px; font-weight:400; }
 .shell-readings>div>small { display:block; margin-top:4px; }
-.shell-tank-card.is-offline .shell-readings dd { color:var(--text-secondary); }
+.tank-offline { display:flex; flex-direction:column; justify-content:center; gap:4px; min-height:82px; padding:10px 14px; border:1px dashed var(--border-strong); border-radius:var(--radius-md); }
+.tank-offline strong { font-size:15px; }
+.tank-offline span,.tank-offline small { font-size:13px; line-height:1.5; color:var(--text-secondary); }
 .shell-card-time,.shell-tank-meta { color:var(--text-muted); font-size:12px; margin:16px 0 0; }
 .shell-tank-meta { margin-top:4px; }
 .shell-card-actions { display:flex; gap:4px; align-items:center; border-top:1px solid var(--border); margin-top:20px; padding-top:16px; }
@@ -306,9 +312,11 @@
   .shell-detail .is-embedded .chart-wrap { min-height:220px; flex:1; height:auto; max-height:none; }
   .shell-detail .is-embedded .panel__header { padding:8px 12px; gap:6px; }
   .shell-detail .is-embedded .section-kicker { display:none; }
-  .shell-detail .is-embedded .chart-legend { padding:0 12px 4px; gap:4px 8px; font-size:13px; }
   .shell-detail .is-embedded .chart-note { padding:4px 12px; }
   .shell-detail .is-embedded :is(button,select,.chart-controls label) { min-height:44px; }
+  .shell-detail .is-embedded .segmented { padding:0; min-height:46px; }
+  .shell-detail .is-embedded .chart-controls label { height:46px; }
+  .shell-detail .is-embedded .export-open { min-height:46px; }
   .shell-detail .is-embedded :is(.status-badge,.chart-controls select,.segmented button,.clarity-chart-caption,.header-alerts,.ph-signal-note,.missing-reason,.chart-note,.chart-gaps) { font-size:13px; }
 }
 @media(min-width:760px) {

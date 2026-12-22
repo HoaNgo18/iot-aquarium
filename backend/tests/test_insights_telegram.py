@@ -20,7 +20,7 @@ from app.repositories.alerts import apply_decision
 from app.security import SESSION_COOKIE, issue_session
 from app.services.insights import check_forecasts
 from app.services.sensor_errors import suspend_sensor_errors
-from app.services.telegram import Reply, call, deliver_one, process_updates
+from app.services.telegram import Reply, call, deliver_one, process_updates, queue_worse
 
 API = "/api/v1/telegram"
 NOW = datetime.now(timezone.utc)
@@ -92,6 +92,7 @@ def test_insights_predict_and_open_one_forecast_alert(store):
     fill(sessions, lambda ago: 6.6 + 0.1 * ago)
     data = client.get("/api/v1/tanks/1/insights").json()
     assert data["level"] == "watch" and "pH có thể xuống dưới 6,50" in data["headline"]
+    assert (data["connection"], data["focus"], data["alert_id"]) == ("live", "ph", None)  # The web needs these.
     assert data["metrics"]["ph"]["forecast"]["limit"] == 6.5
     assert data["metrics"]["temperature"]["trend"] == "stable"
     assert data["advice"][0]["metric"] == "ph" and "giảm" in data["advice"][0]["evidence"]
@@ -106,6 +107,7 @@ def test_insights_predict_and_open_one_forecast_alert(store):
         assert row.alert_type == "forecast_ph" and row.threshold_low == 6.5 and row.threshold_high is None
     advice = client.get(f"/api/v1/tanks/1/alerts/{row.id}/advice").json()
     assert advice and advice[0]["metric"] == "ph"
+    assert client.get("/api/v1/tanks/1/insights").json()["alert_id"] == row.id
     detail = client.get(f"/api/v1/devices/one/alerts/{row.id}").json()
     assert detail["metric"] == "ph" and detail["category"] == "water"
     with sessions.begin() as db:  # The real crossing replaces the prediction.
@@ -233,7 +235,10 @@ def test_short_outage_and_direct_close_send_nothing_misleading(store):
     with sessions.begin() as db:
         alert(db, "offline")
         alert(db, "sensor_error_ph")
-    sent = deliver(sessions)  # Offline waits five minutes, the probe message does not.
+    assert deliver(sessions) == []  # Offline waits five minutes, a probe one minute.
+    with sessions.begin() as db:
+        db.scalar(select(TelegramMessage).join(Alert).where(Alert.alert_type == "sensor_error_ph")).due_at = NOW
+    sent = deliver(sessions)
     assert len(sent) == 1 and "Đầu dò pH" in sent[0][1]
     with sessions.begin() as db:
         alert(db, "offline", False)
@@ -242,6 +247,42 @@ def test_short_outage_and_direct_close_send_nothing_misleading(store):
     with sessions.begin() as db:
         db.scalar(select(TelegramMessage).where(TelegramMessage.status == "pending")).due_at = NOW - timedelta(minutes=1)
     assert deliver(sessions) == []
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_an_alert_that_gets_much_worse_is_told_again(store, stored):
+    client, sessions = store
+
+    def measure(ago, *values):
+        now = datetime.now(timezone.utc) - timedelta(seconds=ago)
+        with sessions.begin() as db:
+            for i, value in enumerate(values):
+                db.add(Telemetry(device_id="one", sequence=0, measured_at=now - timedelta(seconds=len(values) - i),
+                                 temperature_c=value, signal_strength_dbm=-50, sensor_status="normal"))
+        queue_worse(sessions)
+
+    with sessions.begin() as db:  # Opened before the account was linked, so it was never told
+        alert(db, "temperature")
+        row = db.scalar(select(Alert))
+        row.started_at = NOW - timedelta(hours=7)
+        if stored:
+            row.threshold_low, row.threshold_high, row.value_at_start, row.peak_value = 22, 30, 20.6, 20.6
+    link(client, sessions)
+    measure(3600, 20.6)
+    measure(60, 20.5, 20.4, 3.0)  # One odd sample
+    assert deliver(sessions) == []
+    measure(30, 9.0, 8.0, 7.0)
+    sent = deliver(sessions)
+    assert len(sent) == 1 and "8,0 °C" in sent[0][1] and "22,0 °C" in sent[0][1] and "20,6 °C" in sent[0][1]
+    measure(0, 1.0, 1.0, 1.0)  # Too soon after the last message
+    assert deliver(sessions) == []
+    with sessions.begin() as db:
+        db.scalar(select(TelegramMessage)).sent_at = NOW - timedelta(minutes=11)
+    queue_worse(sessions)
+    assert "1,0 °C" in deliver(sessions)[0][1]
+    with sessions.begin() as db:
+        alert(db, "temperature", False)
+    assert "trở lại bình thường" in deliver(sessions)[0][1]
 
 
 def test_retry_block_and_preferences(store):
@@ -292,18 +333,22 @@ def test_network_failure_never_logs_the_token(store, caplog):
 
 
 def test_migration_matches_models():
-    path = Path(__file__).resolve().parents[1] / "alembic/versions/0012_telegram.py"
-    spec = importlib.util.spec_from_file_location("telegram_migration", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    modules = []
+    for name in ("0012_telegram", "0014_telegram_worse"):
+        path = Path(__file__).resolve().parents[1] / f"alembic/versions/{name}.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        modules.append(importlib.util.module_from_spec(spec))
+        spec.loader.exec_module(modules[-1])
     engine = create_engine("sqlite://")
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE aquarium_alerts (id INTEGER PRIMARY KEY)"))
         with Operations.context(MigrationContext.configure(connection)):
-            module.upgrade()
+            for module in modules:
+                module.upgrade()
             for table in ("telegram_links", "telegram_messages"):
                 expected = {c.name: c.nullable for c in Base.metadata.tables[table].columns}
                 assert {c["name"]: c["nullable"] for c in inspect(connection).get_columns(table)} == expected
-            module.downgrade()
+            for module in reversed(modules):
+                module.downgrade()
     engine.dispose()

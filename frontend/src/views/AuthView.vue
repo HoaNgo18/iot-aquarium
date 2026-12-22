@@ -42,7 +42,7 @@ async function submit() {
 </script>
 <template>
   <main class="shell-auth auth-with-intro">
-    <section class="auth-introduction">    <div class="shell-auth-brand"><span class="shell-brand-mark"><AppIcon name="drop" :size="26" /></span><strong>AquaSense</strong></div>
+    <section class="auth-introduction">    <div class="shell-auth-brand"><img class="shell-brand-mark" src="/icons/icon.svg" alt="" width="42" height="42" /><strong>AquaSense</strong></div>
     <h2>Hiểu bể cá. Chăm sóc tốt hơn.</h2>
     <p>ESP32 đo nhiệt độ, pH và độ trong của nước, gửi qua MQTT về máy chủ.</p>
     <p>AquaSense giúp theo dõi theo thời gian thực, nhận cảnh báo và nhắc việc chăm bể.</p>

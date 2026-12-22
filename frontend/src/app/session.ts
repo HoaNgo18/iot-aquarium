@@ -12,6 +12,8 @@ export function createSession() {
     loadingTanks: false, loadingReminders: false, loadingAlerts: false,
     tanksError: '', remindersError: '', alertsError: '', loadedTanks: false, loadedReminders: false,
     now: new Date(), notice: '',
+    // Changing the password removes this browser's push subscription, so its settings must reload.
+    passwordChanges: 0,
   })
   let generation = 0
   let refreshing: Promise<void> | null = null

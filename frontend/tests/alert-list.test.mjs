@@ -11,6 +11,8 @@ test('a water alert reads as metric, side and limits', () => {
   assert.equal(describeAlert(row(1, { value_at_start: 6 })).title, 'pH thấp')
   assert.deepEqual(describeAlert(row(1, { value_at_start: null })), { title: 'pH', detail: '' })
   assert.equal(describeAlert(row(1, { alert_type: 'forecast_ph', message: 'Báo sớm: pH có thể vượt 8,50.' })).detail, 'pH có thể vượt 8,50')
+  const unusual = row(1, { alert_type: 'unusual_temperature', message: 'Nhiệt độ đang thấp hơn thường lệ 1,6 °C. 5 ngày gần đây, vào giờ này thường khoảng 26,2 °C.' })
+  assert.deepEqual(describeAlert(unusual), { title: 'Nhiệt độ khác thường lệ', detail: 'Thấp hơn thường lệ 1,6 °C' })
 })
 test('status does not claim water alerts continue while offline, nor recovery after a lost connection', () => {
   assert.equal(alertStatus(row(5), true, now), 'Đã 5 phút')

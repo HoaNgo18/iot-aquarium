@@ -21,3 +21,39 @@ export function groupReminders(items: Reminder[], now = new Date()) {
   return GROUPS.map(group => ({ ...group, items: items.filter(item => reminderGroup(item, now) === group.key)
     .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id) }))
 }
+
+const shift = (value: string, days: number) => new Date(Date.parse(`${value}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
+/** Same steps as the backend (domain/recurrence.py). */
+function nextRepeat(value: string, repeat: Repeat): string {
+  if (repeat === 'monthly') return shiftMonth(value, 1)
+  return shift(value, repeat === 'daily' ? 1 : repeat === 'weekly' ? 7 : 14)
+}
+export function shiftMonth(value: string, months: number): string {
+  const [year, month, day] = value.split('-').map(Number), last = new Date(Date.UTC(year, month + months, 0))
+  return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(day, last.getUTCDate()))).toISOString().slice(0, 10)
+}
+export const shiftDays = shift
+/** Monday to Sunday. */
+export function weekDays(value: string): string[] {
+  const monday = shift(value, -((new Date(`${value}T00:00:00Z`).getUTCDay() + 6) % 7))
+  return Array.from({ length: 7 }, (_, i) => shift(monday, i))
+}
+/** Whole weeks that cover the month. */
+export function monthDays(value: string): string[] {
+  const first = weekDays(`${value.slice(0, 7)}-01`)[0], days: string[] = []
+  for (let day = first; day.slice(0, 7) <= value.slice(0, 7) || days.length % 7; day = shift(day, 1)) days.push(day)
+  return days
+}
+export interface Occurrence { item: Reminder; kind: 'due' | 'overdue' | 'done' | 'repeat' }
+/** Reminders per day. Later turns of a repeating reminder are `repeat`: visible, but not yet to be ticked off. */
+export function occurrences(items: Reminder[], from: string, to: string, now = new Date()): Map<string, Occurrence[]> {
+  const today = todayVN(now), days = new Map<string, Occurrence[]>()
+  const add = (day: string, row: Occurrence) => { if (day >= from && day <= to) days.set(day, [...days.get(day) ?? [], row]) }
+  for (const item of items) {
+    if (!validDate(item.due_date)) continue
+    add(item.due_date, { item, kind: item.done_at ? 'done' : item.due_date < today ? 'overdue' : 'due' })
+    if (item.repeat === 'none' || item.done_at) continue
+    for (let day = nextRepeat(item.due_date, item.repeat); day <= to; day = nextRepeat(day, item.repeat)) if (day > today) add(day, { item, kind: 'repeat' })
+  }
+  return days
+}

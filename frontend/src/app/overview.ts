@@ -21,7 +21,12 @@ export function filterOverviewTanks<T extends {name:string;device_id:string;open
  return tanks.filter(t=>normalize(`${t.name} ${t.device_id}`).includes(needle)).sort((a,b)=>Number(b.open_alerts>0)-Number(a.open_alerts>0)||a.name.localeCompare(b.name,'vi'))
 }
 
-export function describeTank(tank: Tank, now: number) {
+export type TankState = 'normal' | 'warning' | 'alert' | 'offline'
+export function describeTank(tank: Tank, now: number): { label: string; rank: number; current: boolean; kind: TankState } {
+  const status = tankStatus(tank, now)
+  return { ...status, kind: !status.current ? 'offline' : tank.open_alerts ? 'alert' : status.rank ? 'warning' : 'normal' }
+}
+function tankStatus(tank: Tank, now: number) {
   const reading = tank.latest
   if (tank.connectivity !== 'online') return { label: 'Mất kết nối', rank: 3, current: false }
   if (!reading) return { label: 'Chờ số đo đầu tiên', rank: 2, current: false }
@@ -54,23 +59,45 @@ export function prioritizeAlerts(alerts: TankAlert[]) {
 
 export const DAY = 86400000
 /** Smallest height of a day chart, so that sensor noise does not look like a real swing. */
-const MIN_SPAN: Record<MetricKey, number> = { temperature: 2, ph: 0.6, clarity: 20 }
+const MIN_SPAN: Record<MetricKey, number> = { temperature: 4, ph: 2, clarity: 40 }
 const FIELD: Record<MetricKey, string> = { temperature: 'temperature_c', ph: 'ph', clarity: 'clarity_pct' }
+const HOUR = 3600000
+/** Above this the clarity probe is out of its range, the same rule as describeTank. */
+const CLARITY_MAX = 120
 
-/** The last 24 hours of one metric, drawn in a 100 x 100 box. Null when there is nothing to draw. */
-export function dayTrend(rows: Record<string, any>[], metric: MetricKey, low: number | null, high: number | null, now: number) {
-  const segments = chartSegments(rows, FIELD[metric]), values = segments.flat().map(point => point.value)
-  if (!values.length) return null
-  const min = Math.min(...values), max = Math.max(...values)
-  const span = Math.max(max - min, MIN_SPAN[metric]) * 1.2, floor = (min + max - span) / 2
-  const x = (time: number) => Math.min(100, Math.max(0, (time - now + DAY) / DAY * 100))
-  const y = (value: number) => 100 - (value - floor) / span * 100
+export interface HourBar { hour: number; from: number; to: number; low: number; high: number; bottom: number; height: number; outside: boolean }
+const quantile = (sorted: number[], part: number) => sorted[Math.round(part * (sorted.length - 1))]
+
+/**
+ * The last 24 hours of one metric as one bar per hour. A bar covers the middle 80% of that hour,
+ * so a few bad samples do not stretch the chart. Hours without samples have no bar.
+ * `bottom` and `height` are percentages of the chart height. Null when there is nothing to draw.
+ */
+export function dayHours(rows: Record<string, any>[], metric: MetricKey, low: number | null, high: number | null, now: number) {
+  const points = chartSegments(rows, FIELD[metric]).flat()
+    .filter(point => point.time >= now - DAY && point.time <= now && (metric !== 'clarity' || point.value <= CLARITY_MAX))
+  if (!points.length) return null
+  const isOutside = (value: number) => (low != null && value < low) || (high != null && value > high)
+  const hours = new Map<number, number[]>()
+  for (const { time, value } of points) {
+    const hour = Math.min(23, Math.floor((time - now + DAY) / HOUR))
+    hours.set(hour, [...hours.get(hour) ?? [], value])
+  }
+  const bars = [...hours].sort((a, b) => a[0] - b[0]).map(([hour, values]) => {
+    values.sort((a, b) => a - b)
+    return { hour, from: now - DAY + hour * HOUR, to: now - DAY + (hour + 1) * HOUR, low: quantile(values, .1), high: quantile(values, .9), outside: isOutside(quantile(values, .5)) }
+  })
+  const edges = [...bars.flatMap(bar => [bar.low, bar.high]), ...[low, high].filter((value): value is number => value != null)]
+  const bottom = Math.min(...edges), top = Math.max(...edges)
+  const span = Math.max(top - bottom, MIN_SPAN[metric]) * 1.16, floor = (bottom + top - span) / 2
+  const height = (value: number) => (value - floor) / span * 100
+  const all = points.map(point => point.value).sort((a, b) => a - b)
   return {
-    min, max,
-    outside: values.some(value => (low != null && value < low) || (high != null && value > high)),
-    limits: [low, high].filter((value): value is number => value != null && value >= floor && value <= floor + span).map(value => ({ value, y: y(value) })),
-    // A lone sample still gets a visible dash.
-    path: segments.map(part => part.map((point, i) => `${i ? 'L' : 'M'}${x(point.time).toFixed(2)},${y(point.value).toFixed(2)}`).join(' ') + (part.length === 1 ? 'h0.6' : '')).join(' '),
+    // Where the readings were most of the day.
+    low: quantile(all, .1), high: quantile(all, .9),
+    outside: all.some(isOutside), allOutside: all.every(isOutside),
+    band: low != null && high != null ? { low, high, bottom: height(low), height: height(high) - height(low) } : null,
+    bars: bars.map(bar => ({ ...bar, bottom: height(bar.low), height: height(bar.high) - height(bar.low) })) as HourBar[],
   }
 }
 

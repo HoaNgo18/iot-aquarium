@@ -1,8 +1,11 @@
+import { numberText } from './format.ts'
 export type MetricKey = 'temperature' | 'ph' | 'clarity'
 export interface MetricForecast { limit: number; direction: 'up' | 'down'; at: string; earliest_at: string; latest_at: string }
+/** What this tank usually reads at this time of day, learned from its last seven days. */
+export interface Usual { ready: boolean; days: number; days_needed: number; expected: number | null; low: number | null; high: number | null; direction: 'up' | 'down' | null }
 export interface MetricInsight {
   current: number | null; trend: 'up' | 'down' | 'stable' | 'unknown'; slope_per_hour: number | null
-  outside: boolean; reliable: boolean; issues: string[]; summary: string; forecast: MetricForecast | null
+  outside: boolean; reliable: boolean; issues: string[]; summary: string; forecast: MetricForecast | null; usual?: Usual | null
 }
 export interface Advice { metric: MetricKey; cause: string; evidence: string; check: string }
 export interface Insights {
@@ -17,6 +20,22 @@ export const METRICS: { key: MetricKey; name: string; field: string; unit: strin
 ]
 /** The tank page and Overview only mention the analysis when there is something to act on. */
 export const needsAttention = (item?: Insights | null): item is Insights => item?.level === 'watch' || item?.level === 'act'
+
+export interface UsualNotes { metrics: Partial<Record<MetricKey, string>>; learning: string }
+/** One short line per metric card, or a single line while the tank is still being learned. */
+export function usualNotes(item?: Insights | null): UsualNotes {
+  const notes: UsualNotes = { metrics: {}, learning: '' }, known = METRICS.flatMap(metric => {
+    const usual = item?.metrics[metric.key].usual
+    return usual ? [{ ...metric, usual }] : []
+  })
+  for (const { key, unit, decimals, usual } of known) if (usual.ready && usual.expected != null)
+    notes.metrics[key] = `Thường lệ giờ này ${numberText(usual.expected, decimals)}${unit === '%' ? '%' : unit && ` ${unit}`}`
+  if (known.length && !known.some(({ usual }) => usual.ready)) {
+    const best = known.reduce((a, b) => b.usual.days > a.usual.days ? b : a).usual
+    notes.learning = `Đang học nhịp riêng của bể: ${best.days}/${best.days_needed} ngày có đủ số đo.`
+  }
+  return notes
+}
 
 export interface Point { time: number; value: number }
 export interface TrendScale { from: number; to: number; low: number; high: number }

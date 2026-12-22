@@ -1,7 +1,7 @@
 import { snapshot, request as apiRequest, metricStatus } from './api.js';
-import { clarityRuleText, sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
+import { sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
 import { mountSettingsDrawer } from './settings-drawer.js';
-import { clarityScale, compressedTimeline } from './chart-layout.js';
+import { chartTimeline, clarityScale, paddedRange, timeTicks } from './chart-layout.js';
 import { lastKnownReading, readingState, phReading, metricCardStatus } from './reading-state.js';
 import { alertSections } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
@@ -100,6 +100,23 @@ function updateHeader() {
   $('#alerts-toggle').textContent = count ? `⚠ ${count} cảnh báo` : 'Cảnh báo';
   $('#alerts-toggle').classList.toggle('has-alerts', count > 0);
   if (!profile.online) $('.status-dot', pill).style.background = 'var(--neutral)';
+  updateOffline(profile);
+}
+
+// Old numbers in the normal cards look like live ones, so one panel replaces the cards while the device is away.
+function updateOffline(profile) {
+  const offline = Boolean(state.device) && !state.error && !profile.online;
+  $('#offline-panel').hidden = !offline; $('.kpi-grid').hidden = offline; $('#connection-pill').hidden = offline;
+  if (!offline) return;
+  const seen = state.device.last_seen_at;
+  $('#offline-title').textContent = seen ? `Thiết bị mất kết nối · ${age(seen)}` : 'Thiết bị chưa kết nối lần nào';
+  const candidates = [...Object.values(state.lastValid), state.latest, ...state.data, ...state.clarityHistory];
+  const rows = [['Nhiệt độ', 'temperature', 1, ' °C'], ['pH', 'ph', 1, ''], ['Độ trong', 'clarity', 0, '%']].flatMap(([label, metric, digits, unit]) => {
+    const row = lastKnownReading(metric, candidates);
+    return row ? [{ time: row.time, html: `<div><dt>${label}</dt><dd>${row[metric].toFixed(digits).replace('.', ',')}${unit}</dd></div>` }] : [];
+  });
+  const last = rows.length ? new Date(Math.max(...rows.map(row => +row.time))) : null;
+  $('#offline-readings').innerHTML = last ? `<div class="offline-readings__time"><dt>Số đo cuối</dt><dd>${vnTime(last)}</dd></div>${rows.map(row => row.html).join('')}` : '';
 }
 
 function drawSparkline(canvas, values, color) {
@@ -165,6 +182,9 @@ function updateKpis() {
       trend.textContent = `${value < phMin || value > phMax ? 'Ngoài' : 'Trong'} khoảng ${number(phMin)}–${number(phMax)} · cập nhật ${updateTime}`;
     } else trend.textContent = `cập nhật ${updateTime}`;
 
+    const usual = ['Bình thường', 'Cần chú ý'].includes(status.label) ? state.usual?.metrics[metric] : '';
+    $('[data-usual]', card).hidden = !usual; $('[data-usual]', card).textContent = usual ?? '';
+
     const valueElement = $('[data-value]', card);
     if (status.label === 'Lỗi cảm biến') {
       valueElement.textContent = '--';
@@ -214,16 +234,32 @@ class HistoryChart {
     }
     const anchors = metric === 'turbidity' ? [threshold.max, threshold.danger] : [threshold.min, threshold.max];
     const rawMin = Math.min(...values, ...anchors); const rawMax = Math.max(...values, ...anchors); const padding = Math.max((rawMax - rawMin) * .16, metric === 'ph' ? .25 : 1);
-    return { min: metric === 'turbidity' ? Math.max(0, rawMin - padding) : rawMin - padding, max: rawMax + padding };
+    return paddedRange(rawMin, rawMax, padding, metric === 'temperature' ? -Infinity : 0, metric === 'ph' ? 14 : Infinity);
+  }
+
+  /** Named areas of the chart, from the limits this tank uses now. */
+  zones(metric, scale) {
+    if (metric === 'clarity') {
+      const rules = state.previewConfig ?? state.clarityConfig;
+      return !rules ? [] : [{ label: 'Ngoài dải đo', low: CLARITY_DISPLAY_MAX_PCT, high: scale.max },
+        { label: 'Trong', low: rules.clear_min_pct, high: Math.min(scale.max, CLARITY_DISPLAY_MAX_PCT) },
+        { label: 'Hơi đục', low: rules.cloudy_below_pct, high: rules.clear_min_pct }, { label: 'Đục', low: scale.min, high: rules.cloudy_below_pct }];
+    }
+    if (!['temperature', 'ph'].includes(metric)) return [];
+    const { min, max } = getMetricThreshold(metric);
+    return [{ label: 'Trong ngưỡng', low: min, high: max }];
   }
 
   draw() {
     const metric = state.metric;
-    const timeline = compressedTimeline(currentData(), metric, Math.max(300000, state.range * 60000 / 480 * 3), Date.now());
+    const timeline = chartTimeline(currentData(), metric, Math.max(300000, state.range * 60000 / 480 * 3), Date.now());
     const data = timeline.data; const { width, height } = this.dimensions(); const ctx = this.ctx;
     const gaps = [...(timeline.tail ? [timeline.tail] : []), ...timeline.gaps];
-    $('#chart-gaps').hidden = !gaps.length;
-    $('#chart-gaps').textContent = gaps.slice(0, 2).map(gap => `Không có dữ liệu ${vnTime(gap.from)}–${gap === timeline.tail ? 'hiện tại' : vnTime(gap.to)}`).join(' · ') + (gaps.length > 2 ? ` · và ${gaps.length - 2} khoảng khác` : '');
+    const showGaps = list => {
+    $('#chart-gaps').hidden = !list.length;
+    $('#chart-gaps').textContent = list.slice(0, 2).map(gap => `Không có dữ liệu ${vnTime(gap.from)}–${gap === timeline.tail ? 'hiện tại' : vnTime(gap.to)}`).join(' · ') + (list.length > 2 ? ` · và ${list.length - 2} khoảng khác` : '');
+    };
+    showGaps(gaps);
     ctx.clearRect(0, 0, width, height); this.geometry = null; if (!data.length) return;
     const pad = { left: 50, right: 18, top: 18, bottom: 34 }; const plotW = width - pad.left - pad.right; const plotH = height - pad.top - pad.bottom;
     const scale = this.getScale(data, metric); const threshold = getMetricThreshold(metric); const config = METRICS[metric];
@@ -244,7 +280,7 @@ class HistoryChart {
         if (stamp < data[0].time || stamp > data.at(-1).time) return;
         const px = pad.left + timeline.position(stamp) / timeline.span * plotW;
         ctx.strokeStyle = '#8fa7b0'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + plotH); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = cssVar('--chart-axis'); ctx.font = '12px sans-serif'; ctx.fillText(event.water_changed ? 'Thay nước / đặt mốc' : 'Đặt mốc', Math.min(px + 3, width - 150), pad.top + 12);
+        ctx.fillStyle = cssVar('--chart-axis'); ctx.font = `12px ${getComputedStyle(this.canvas).fontFamily}`; ctx.fillText(event.water_changed ? 'Thay nước / đặt mốc' : 'Đặt mốc', Math.min(px + 3, width - 150), pad.top + 12);
       });
     }
     if (!['clarity', 'phVoltage', 'turbidityVoltage', 'turbidityChange'].includes(metric)) {
@@ -255,29 +291,45 @@ class HistoryChart {
     if (metric === 'turbidity' && threshold.danger < scale.max) { ctx.fillStyle = 'rgba(255,107,114,.06)'; ctx.fillRect(pad.left, pad.top, plotW, y(threshold.danger) - pad.top); }
     }
 
-    if (timeline.tail) {
-      const edge = x(data.length - 1);
-      ctx.fillStyle = '#8292a43b'; ctx.fillRect(edge, pad.top, width - pad.right - edge, plotH);
-    }
-    ctx.font = '13px "Be Vietnam Pro"'; ctx.textBaseline = 'middle';
+    const timeX = (time) => pad.left + timeline.position(time) / timeline.span * plotW;
+    ctx.fillStyle = '#8292a43b';
+    gaps.forEach(gap => ctx.fillRect(timeX(gap.from), pad.top, timeX(gap.to) - timeX(gap.from), plotH));
+    // Names sit on the chart itself, so there is no separate legend to decode.
+    const font = getComputedStyle(this.canvas).fontFamily;
+    ctx.font = `13px ${font}`; ctx.textBaseline = 'middle'; ctx.fillStyle = cssVar('--text-secondary'); ctx.textAlign = 'center';
+    const unnamed = gaps.filter(gap => {
+      const text = gap === timeline.tail && !profileForDevice().online ? 'Mất kết nối' : 'Không có số đo';
+      if (timeX(gap.to) - timeX(gap.from) < ctx.measureText(text).width + 16) return true;
+      ctx.fillText(text, (timeX(gap.from) + timeX(gap.to)) / 2, pad.top + plotH / 2);
+      return false;
+    });
+    showGaps(unnamed);
+    this.zones(metric, scale).forEach(({ label, low, high }) => {
+      const top = clamp(y(high), pad.top, pad.top + plotH), bottom = clamp(y(low), pad.top, pad.top + plotH);
+      if (bottom - top < 20) return;
+      ctx.textAlign = 'left'; ctx.fillText(label, pad.left + 10, top + 12);
+    });
     for (const value of scale.ticks ?? Array.from({ length: 5 }, (_, i) => scale.max - i * (scale.max - scale.min) / 4)) {
       const py = y(value);
       ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(width - pad.right, py); ctx.strokeStyle = 'rgba(49,87,100,.24)'; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = cssVar('--chart-axis'); ctx.textAlign = 'right'; ctx.fillText(value.toFixed(metric === 'ph' ? 1 : 0), pad.left - 9, py);
     }
-    const tickCount = width < 600 ? 4 : 6;
-    const ticks = [...new Set(Array.from({ length: tickCount }, (_, i) => Math.round(i * (data.length - 1) / (tickCount - 1))))];
-    for (const index of ticks) {
-      ctx.fillStyle = cssVar('--chart-axis'); ctx.textAlign = index === 0 ? 'left' : index === data.length - 1 ? 'right' : 'center'; ctx.fillText(state.range > 1440 ? data[index].time.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : vnTime(data[index].time), x(index), height - 13);
+    ctx.fillStyle = cssVar('--chart-axis'); ctx.textAlign = 'center';
+    const lastTickX = width - pad.right - (timeline.tail ? 85 : 18);
+    const ticks = timeTicks(timeline.start, timeline.span, width < 600 ? 4 : 8);
+    for (const { time, isDay } of ticks) {
+      if (timeX(time) > lastTickX) continue;
+      ctx.fillText(isDay ? time.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit' }) : vnTime(time), timeX(time), height - 13);
     }
+    if (!ticks.length) ctx.fillText(vnTime(data[0].time, true), Math.max(x(0), pad.left + 18), height - 13);
     if (timeline.tail) { ctx.textAlign = 'right'; ctx.fillText('Hiện tại', width - pad.right, height - 13); }
 
+    const unit = metric === 'temperature' ? ' °C' : '';
     const lines = (['clarity', 'phVoltage', 'turbidityVoltage', 'turbidityChange'].includes(metric)) ? [] : metric === 'turbidity'
       ? [{ value: threshold.max, label: `Cảnh báo ${threshold.max}%`, color: '#f6b94d' }, { value: threshold.danger, label: `Nguy hiểm ${threshold.danger}%`, color: '#ff6b72' }]
-      : [{ value: threshold.min, label: `Tối thiểu ${threshold.min}`, color: '#f6b94d' }, { value: threshold.max, label: `Tối đa ${threshold.max}`, color: '#f6b94d' }];
+      : [{ value: threshold.min, label: `Tối thiểu ${threshold.min}${unit}`, color: '#f6b94d' }, { value: threshold.max, label: `Tối đa ${threshold.max}${unit}`, color: '#f6b94d' }];
     lines.forEach((line) => {
       const py = y(line.value); ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(width - pad.right, py); ctx.strokeStyle = line.color; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
-      const labelWidth = ctx.measureText(line.label).width + 12; ctx.fillStyle = cssVar('--chart-label-bg'); ctx.fillRect(width - pad.right - labelWidth, py - 8, labelWidth, 15); ctx.fillStyle = line.color; ctx.textAlign = 'right'; ctx.fillText(line.label, width - pad.right - 5, py);
     });
 
     let connected = false;
@@ -293,6 +345,12 @@ class HistoryChart {
     });
 
     data.forEach((item, index) => { if (evaluateMetric(metric, item[metric]) === 'danger') { ctx.beginPath(); ctx.arc(x(index), y(item[metric]), 3, 0, Math.PI * 2); ctx.fillStyle = '#ff6b72'; ctx.fill(); } });
+    // Over the measured line, so the limit stays readable where they meet.
+    ctx.textBaseline = 'middle';
+    lines.forEach((line) => {
+      const py = y(line.value);
+      const labelWidth = ctx.measureText(line.label).width + 12; ctx.fillStyle = cssVar('--chart-label-bg'); ctx.fillRect(width - pad.right - labelWidth, py - 8, labelWidth, 15); ctx.fillStyle = line.color; ctx.textAlign = 'right'; ctx.fillText(line.label, width - pad.right - 5, py);
+    });
     if (this.hoverIndex != null && Number.isFinite(data[this.hoverIndex]?.[metric])) {
       const item = data[this.hoverIndex]; const px = x(this.hoverIndex); const py = y(item[metric]);
       ctx.beginPath(); ctx.moveTo(px, pad.top); ctx.lineTo(px, pad.top + plotH); ctx.strokeStyle = 'rgba(181,200,207,.45)'; ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
@@ -321,13 +379,9 @@ function updateChart() {
   $('#metric-select').value = state.metric;
   chart.hoverIndex = null; $('#chart-tooltip').setAttribute('aria-hidden', 'true');
   const config = METRICS[state.metric]; const data = currentData(); const chartState = $('#chart-state');
-  $$('.chart-legend > span, .chart-legend > a', dashboardRoot).forEach(el => { if (el.querySelector('#metric-legend')) return; el.hidden = ['clarity', 'phVoltage', 'turbidityVoltage', 'turbidityChange'].includes(state.metric); });
-  $('#clarity-zones').hidden = state.metric !== 'clarity';
-  $('#clarity-zones').textContent = `${clarityRuleText(state.previewConfig ?? state.clarityConfig).zones} · >${CLARITY_DISPLAY_MAX_PCT}%: Ngoài dải đo`;
   $('#settings-preview-note').hidden = !state.previewConfig;
-  $('#metric-legend').textContent = config.label; $('#metric-legend-line').style.background = config.color;
   $('#history-chart').setAttribute('aria-label', `Biểu đồ lịch sử ${config.label.toLowerCase()} trong ${state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} qua`);
-  $('#chart-summary').textContent = data.length ? `${data.filter(row => Number.isFinite(row[state.metric])).length} điểm · ${state.range === 10080 ? '7 ngày' : state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} · Giờ Việt Nam` : 'Không có mẫu trong khoảng đã chọn';
+  $('#chart-summary').textContent = data.length ? `${data.filter(row => Number.isFinite(row[state.metric])).length} điểm · ${state.range === 10080 ? '7 ngày' : state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} · Giờ Việt Nam${state.metric === 'clarity' ? ' · 100% là trong bằng mốc nước sạch' : ''}` : 'Không có mẫu trong khoảng đã chọn';
   if (state.loading && !state.data.length) { chartState.hidden = false; chartState.className = 'chart-state loading'; chartState.innerHTML = '<span class="sr-only">Đang tải dữ liệu</span>'; }
   else if (state.error) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.textContent = state.error; }
   else if (!data.some(row => Number.isFinite(row[state.metric]))) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.innerHTML = '<div><div class="chart-state__icon">∿</div><strong>Chưa có dữ liệu</strong><p>Thiết bị chưa gửi mẫu đo hợp lệ trong khoảng thời gian này.</p></div>'; }
@@ -516,7 +570,10 @@ const pollTimer = setInterval(() => { if (!document.hidden && realtimeLabel() !=
 let lastChartClock = Date.now();
 const ageTimer = setInterval(() => { updateHeader(); updateKpis(); if (Date.now() - lastChartClock >= 30000) { chart.draw(); lastChartClock = Date.now(); } }, 1000);
 
-return { refresh: () => refreshData(true), dispose() {
+return { refresh: () => refreshData(true), setUsual(notes) {
+  state.usual = notes; updateKpis();
+  $('#rhythm-note').hidden = !notes.learning; $('#rhythm-note').textContent = notes.learning;
+}, dispose() {
   lifetime.abort(); refreshController?.abort(); clearInterval(pollTimer); clearInterval(ageTimer);
   settingsDrawer.dispose(); chart.resizeObserver.disconnect(); listeners.forEach(remove => remove());
 } };

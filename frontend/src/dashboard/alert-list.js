@@ -4,6 +4,7 @@ const RECENT = 10;
 const TITLES = {
   temperature: 'Nhiệt độ', ph: 'pH', clarity: 'Độ trong thấp', turbidity: 'Nước đục', offline: 'Mất kết nối',
   forecast_temperature: 'Báo sớm nhiệt độ', forecast_ph: 'Báo sớm pH', forecast_clarity: 'Báo sớm độ trong',
+  unusual_temperature: 'Nhiệt độ khác thường lệ', unusual_ph: 'pH khác thường lệ', unusual_clarity: 'Độ trong khác thường lệ',
   sensor_error: 'Lỗi đầu dò', sensor_error_temperature: 'Lỗi đầu dò nhiệt độ', sensor_error_ph: 'Lỗi đầu dò pH',
   sensor_error_clarity: 'Lỗi đầu dò độ trong',
 };
@@ -21,13 +22,17 @@ export function describeAlert(row) {
     return { title: title + side, detail: `${number(value, unit[0])}${unit[1]} · ngưỡng ${limit(low)}–${limit(high)}${unit[1]}` };
   }
   if (row.alert_type.startsWith('forecast_')) return { title, detail: row.message.replace(/^Báo sớm: /, '').replace(/\.$/, '') };
+  if (row.alert_type.startsWith('unusual_')) {
+    const detail = row.message.split('. ')[0].replace(/^.*? đang /, '');
+    return { title, detail: detail.charAt(0).toUpperCase() + detail.slice(1) };
+  }
   return { title, detail: '' };
 }
 
 export function alertStatus(row, online, now = Date.now()) {
   const minutes = ((row.ended_at ? Date.parse(row.ended_at) : now) - Date.parse(row.started_at)) / 60000;
   if (row.ended_at) {
-    const cut = row.message === 'Không có số đo vì thiết bị mất kết nối.' || row.alert_type.startsWith('forecast_') || row.alert_type === 'sensor_error';
+    const cut = row.message === 'Không có số đo vì thiết bị mất kết nối.' || /^(forecast|unusual)_/.test(row.alert_type) || row.alert_type === 'sensor_error';
     return `${cut ? 'Đã kết thúc' : 'Đã phục hồi'} sau ${durationLabel(minutes)}`;
   }
   // Nothing is measured while the device is away, so its water alerts are not known to be ongoing.

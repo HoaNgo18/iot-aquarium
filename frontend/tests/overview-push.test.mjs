@@ -20,6 +20,7 @@ test('overview only shows a healthy state for complete, recent readings', () => 
     { sensor_health:{ clarity:false } }, { clarity_state:'cloudy' }, { clarity_pct:130 }])
     assert.notEqual(describeTank({ ...tank, latest:{ ...tank.latest, ...changes } }, now).rank, 0)
   assert.equal(describeTank(tank, now + 61000).current, false)
+  assert.deepEqual([tank, { ...tank, open_alerts: 1 }, { ...tank, connectivity: 'offline', open_alerts: 2 }].map(row => describeTank(row, now).kind), ['normal', 'alert', 'offline'])
   assert.equal(describeTank({ ...tank, stale_after_seconds:120 }, now + 61000).current, true)
 })
 

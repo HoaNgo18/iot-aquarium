@@ -11,10 +11,13 @@ from app.domain.advice import (ISSUES, NAMES, CareAction, event_text, forecast_t
                                suggestions)
 from app.domain.alert_rules import AlertDecision
 from app.domain.early_warning import WarningState, advance_warning
+from app.domain.incidents import EARLY, excursion, water_metric
+from app.domain.rhythm import DEFAULT_RHYTHM, Usual
 from app.domain.water_analysis import DEFAULT_CONFIG, METRICS, Analysis, Limits, MetricAnalysis, Sample, analyze
 from app.models import Alert, AlertCondition, CareLog, Device, Tank, Telemetry
 from app.repositories.alerts import apply_decision, get_active_alert
 from app.services.device_settings import effective_settings
+from app.services.rhythm import unusual_text, usual_levels, usual_text
 from app.services.sensor_errors import utc
 
 HISTORY = timedelta(seconds=max(w.length_s for w in DEFAULT_CONFIG.windows))
@@ -104,12 +107,13 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
             "at": analysis.at, "connection": connection, "level": "unknown", "headline": headline, "focus": None,
             "alert_id": None, "coverage_pct": round(100 * analysis.coverage), "events": [], "advice": [],
             "metrics": {m: {"current": None, "trend": "unknown", "slope_per_hour": None, "outside": False, "reliable": True,
-                            "issues": [], "summary": "Chưa có số đo mới.", "forecast": None} for m in METRICS},
+                            "issues": [], "summary": "Chưa có số đo mới.", "forecast": None, "usual": None} for m in METRICS},
         }
 
     care = recent_care(session, tank, now - HISTORY - timedelta(hours=1), now)
     analysis = _explained_moves_removed(analysis, care)
     metrics = analysis.metrics
+    usual = usual_levels(session, tank, analysis, now)
     alerts = {{"turbidity": "clarity"}.get(a.alert_type, a.alert_type): a.id for a in session.scalars(
         select(Alert).where(Alert.device_id == tank.device_id, Alert.ended_at.is_(None)))}
     confirmed = [m for m in METRICS if m in alerts and metrics[m].outside]
@@ -119,6 +123,7 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
     doubtful = [m for m in METRICS if metrics[m].issues]
     crossing = [m for m in METRICS if metrics[m].outside and m not in alerts]
     missing = [m for m in METRICS if metrics[m].current is None]
+    unusual = [m for m in METRICS if usual[m].direction]
 
     focus, alert_id = [], None
     if confirmed:
@@ -141,6 +146,10 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
         focus, level, alert_id = recovering, "watch", alerts[recovering[0]]
         headline = (f"Cảnh báo {_names(recovering[:1])} chưa kết thúc" +
                     (", đang chờ số đo mới" if metrics[recovering[0]].current is None else ", số đo đang trở lại ngưỡng"))
+    elif unusual:
+        focus, level = unusual, "watch"
+        headline = unusual_text(unusual[0], metrics[unusual[0]].current, usual[unusual[0]])
+        alert_id = alerts.get(f"unusual_{unusual[0]}")
     elif missing:
         level, headline = "unknown", f"Chưa có số đo {_names(missing)}"
     elif all(metrics[m].trend == "unknown" for m in METRICS):
@@ -156,6 +165,11 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
                            "evidence": "Thiết bị vẫn kết nối nhưng đầu dò này không có số đo hợp lệ.",
                            "check": "Cắm chặt lại dây, lau nhẹ đầu dò rồi xem số đo có trở lại không."})
             continue
+        if usual[metric].direction:
+            cause = suggestions(metric, usual[metric].direction, analysis, care)[:1]
+            advice += [{"metric": metric, "cause": s.cause, "evidence": usual_text(metric, usual[metric]), "check": s.check}
+                       for s in cause]
+            continue
         if item.current is None or not (item.outside or item.forecast or item.issues):
             continue
         direction = item.forecast.direction if item.forecast else _side(session, tank.device_id, metric, item)
@@ -165,7 +179,7 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
         "at": analysis.at, "connection": connection, "level": level, "headline": headline,
         "focus": focus[0] if focus else None, "alert_id": alert_id,
         "coverage_pct": round(100 * analysis.coverage),
-        "metrics": {m: _metric(m, metrics[m], analysis.at) for m in METRICS},
+        "metrics": {m: _metric(m, metrics[m], analysis.at, usual[m]) for m in METRICS},
         "events": [{"at": e.at, "kind": e.kind, "text": event_text(e, care)} for e in reversed(analysis.events)],
         "advice": advice,
     }
@@ -180,12 +194,15 @@ def _side(session: Session, device_id: str, metric: str, item: MetricAnalysis) -
     return "up" if item.current > (low + high) / 2 else "down"
 
 
-def _metric(metric: str, item: MetricAnalysis, at: datetime) -> dict:
+def _metric(metric: str, item: MetricAnalysis, at: datetime, usual: Usual) -> dict:
     forecast = item.forecast
+    summary = f"{unusual_text(metric, item.current, usual)}." if usual.direction else metric_summary(metric, item)
     return {
         "current": item.current, "trend": item.trend, "slope_per_hour": item.slope_per_hour,
         "outside": item.outside, "reliable": item.reliable,
-        "issues": list(item.issues), "summary": metric_summary(metric, item),
+        "issues": list(item.issues), "summary": summary,
+        "usual": {"ready": usual.ready, "days": usual.days, "days_needed": DEFAULT_RHYTHM.min_days, "expected": usual.expected,
+                  "low": usual.low, "high": usual.high, "direction": usual.direction},
         "forecast": forecast and {
             "limit": forecast.limit, "direction": forecast.direction, "at": at + timedelta(seconds=forecast.eta_s),
             "earliest_at": at + timedelta(seconds=forecast.eta_low_s), "latest_at": at + timedelta(seconds=forecast.eta_high_s)},
@@ -194,7 +211,7 @@ def _metric(metric: str, item: MetricAnalysis, at: datetime) -> dict:
 
 def explain_incident(session: Session, tank: Tank, alert: Alert) -> list[dict]:
     """Suggestions from the hours before the alert, not from what the tank looks like now."""
-    metric = {"turbidity": "clarity"}.get(alert.alert_type.removeprefix("forecast_"), alert.alert_type.removeprefix("forecast_"))
+    metric = water_metric(alert.alert_type)
     if metric not in METRICS:
         return []
     until = utc(alert.detected_at or alert.started_at)
@@ -203,7 +220,7 @@ def explain_incident(session: Session, tank: Tank, alert: Alert) -> list[dict]:
     value, high = alert.value_at_start, alert.threshold_high
     if metric == "clarity":
         direction = "down"
-    elif alert.alert_type.startswith("forecast_"):
+    elif alert.alert_type.startswith(EARLY):
         direction = "up" if high is not None else "down"
     elif value is not None and high is not None:
         direction = "up" if value > high else "down"
@@ -250,6 +267,44 @@ def update_forecast_alerts(session: Session, device_id: str, analysis: Analysis,
     return changed
 
 
+def update_unusual_alerts(session: Session, device_id: str, analysis: Analysis, levels: dict[str, Usual],
+                          now: datetime) -> bool:
+    """Open or close unusual_* alerts. Returns True when the set of open alerts changed."""
+    changed = False
+    for metric, usual in levels.items():
+        alert_type, value = f"unusual_{metric}", analysis.metrics[metric].current
+        current = get_active_alert(session, device_id, alert_type)
+        condition = session.get(AlertCondition, (device_id, alert_type))
+        if condition is None:
+            condition = AlertCondition(device_id=device_id, alert_type=alert_type)
+            session.add(condition)
+        # A stronger alert on the same metric makes this one redundant.
+        replaced = any(get_active_alert(session, device_id, t) for t in (metric, f"forecast_{metric}", f"sensor_error_{metric}"))
+        state = WarningState(current is not None, condition.pending_since and utc(condition.pending_since),
+                             condition.clearing_since and utc(condition.clearing_since))
+        if replaced:
+            state, event = WarningState(), "closed" if current else None
+        else:
+            state, event = advance_warning(state, usual.direction is not None, now)
+        condition.pending_since, condition.clearing_since, condition.last_sample_at = state.pending_since, state.clearing_since, now
+        if event == "closed":
+            apply_decision(session, device_id, AlertDecision(alert_type, False, "warning", current.message), now)
+            changed = True
+        elif usual.direction and event == "opened":
+            message = f"{unusual_text(metric, value, usual)}. {usual_text(metric, usual)}"
+            apply_decision(session, device_id, AlertDecision(alert_type, True, "warning", message),
+                           now - timedelta(hours=1), detected_at=now)
+            session.flush()
+            alert = get_active_alert(session, device_id, alert_type)
+            alert.threshold_low, alert.threshold_high = ((None, usual.high) if usual.direction == "up" else (usual.low, None))
+            alert.value_at_start = alert.peak_value = value
+            changed = True
+        elif current and usual.direction and excursion(value, current.threshold_low, current.threshold_high) > excursion(
+                current.peak_value, current.threshold_low, current.threshold_high):
+            current.peak_value = value
+    return changed
+
+
 def check_forecasts(session_factory, now: datetime | None = None) -> list[str]:
     if not get_settings().early_warning_enabled:
         return []
@@ -261,9 +316,13 @@ def check_forecasts(session_factory, now: datetime | None = None) -> list[str]:
         try:
             with session_factory() as session:
                 analysis = analyze_device(session, device_id, now)
+                tank = session.scalar(select(Tank).where(Tank.device_id == device_id))
+                levels = usual_levels(session, tank, analysis, now)  # No recent samples: nothing is unusual.
                 # Same device lock as ingest, taken only after the slow part.
                 session.scalar(select(Device).where(Device.id == device_id).with_for_update())
-                if update_forecast_alerts(session, device_id, analysis, now):
+                forecast_changed = update_forecast_alerts(session, device_id, analysis, now)
+                session.flush()
+                if update_unusual_alerts(session, device_id, analysis, levels, now) or forecast_changed:
                     changed.append(device_id)
                 session.commit()
         except Exception:

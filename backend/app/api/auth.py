@@ -1,3 +1,5 @@
+import base64
+import binascii
 import time
 from collections import defaultdict, deque
 
@@ -59,6 +61,25 @@ class ProfileUpdate(BaseModel):
     display_name: str = Field(min_length=1, max_length=64)
 
 
+AVATAR_PREFIX, AVATAR_MAX_BYTES = "data:image/jpeg;base64,", 100_000
+
+
+class AvatarUpdate(BaseModel):
+    image: str = Field(max_length=140_000)
+
+    @field_validator("image")
+    @classmethod
+    def small_jpeg(cls, value: str) -> str:
+        # The browser crops and resizes the picture before sending it.
+        try:
+            data = base64.b64decode(value.removeprefix(AVATAR_PREFIX), validate=True)
+        except (binascii.Error, ValueError):
+            data = b""
+        if not value.startswith(AVATAR_PREFIX) or not data.startswith(b"\xff\xd8\xff") or len(data) > AVATAR_MAX_BYTES:
+            raise ValueError("Ảnh đại diện phải là ảnh JPEG nhỏ hơn 100 KB")
+        return value
+
+
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
@@ -68,6 +89,7 @@ class UserResponse(BaseModel):
     id: int
     username: str
     display_name: str
+    avatar: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -162,6 +184,20 @@ def update_me(body: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     if not name:
         raise HTTPException(status_code=422, detail="Tên hiển thị không được trống")
     user.display_name = name
+    db.commit()
+    return user
+
+
+@router.put("/avatar", response_model=UserResponse)
+def update_avatar(body: AvatarUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
+    user.avatar = body.image
+    db.commit()
+    return user
+
+
+@router.delete("/avatar", response_model=UserResponse)
+def delete_avatar(user: User = Depends(current_user), db: Session = Depends(get_db)) -> User:
+    user.avatar = None
     db.commit()
     return user
 

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, provide, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { createSession, SessionKey } from './app/session'
-import { parseRoute, PAGE_TITLES, tankHref } from './app/route'
+import { backTarget, parseRoute, PAGE_TITLES, tankHref } from './app/route'
 import { readStorage, writeStorage, applyTheme, THEME_KEY } from './app/theme'
 import { updateAvailable, applyUpdate } from './app/pwa'
 import AppSidebar from './components/AppSidebar.vue'
 import AppIcon from './components/AppIcon.vue'
+import AccountDialogs from './components/AccountDialogs.vue'
 import AuthView from './views/AuthView.vue'
 import OverviewView from './views/OverviewView.vue'
 import TanksView from './views/TanksView.vue'
@@ -25,6 +26,8 @@ const dark = ref(document.documentElement.dataset.theme === 'dark')
 const main = ref<HTMLElement | null>(null)
 const title = computed(() => route.value.page === 'tank' ? state.tanks.find(tank => tank.device_id === route.value.deviceId)?.name ?? PAGE_TITLES.tank : PAGE_TITLES[route.value.page])
 const dateLabel = computed(() => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' }).format(state.now))
+const back = computed(() => backTarget(route.value.page))
+const accountDialog = ref<InstanceType<typeof AccountDialogs>>()
 const addOnOpen = computed(() => new URLSearchParams(hash.value.split('?')[1]).get('add') === '1')
 function switchTank(event:Event){location.hash=tankHref((event.target as HTMLSelectElement).value).slice(1)}
 function changedRoute() { hash.value = location.hash; mobileOpen.value = false }
@@ -51,9 +54,9 @@ onBeforeUnmount(() => {
   <AuthView v-else-if="!state.user" />
   <div v-else class="shell-layout" :class="{ 'is-collapsed': collapsed }">
     <a class="shell-skip" href="#shell-main" @click.prevent="main?.focus()">Bỏ qua điều hướng</a>
-    <AppSidebar :collapsed="collapsed" :mobile-open="mobileOpen" :user="state.user" :active="route.page" :count="session.notificationCount.value" @toggle="toggleSidebar" @close="mobileOpen = false" />
+    <AppSidebar :collapsed="collapsed" :mobile-open="mobileOpen" :user="state.user" :active="route.page" :count="session.notificationCount.value" @toggle="toggleSidebar" @close="mobileOpen = false" @account="accountDialog?.show($event)" />
     <div class="shell-workspace"><header class="shell-mobile-header"><button type="button" class="shell-icon-button" aria-label="Mở điều hướng" aria-controls="app-sidebar" :aria-expanded="mobileOpen" @click="mobileOpen = true"><AppIcon name="menu" /></button><a href="#/" class="shell-mobile-brand">AquaSense</a><a href="#/notifications" class="shell-icon-button" aria-label="Thông báo"><AppIcon name="notifications" /><span v-if="session.notificationCount.value" class="shell-count">{{ session.notificationCount.value }}</span></a><button type="button" class="shell-icon-button" :title="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" :aria-label="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" @click="toggleTheme"><AppIcon :name="dark ? 'sun' : 'moon'" /></button></header>
-      <div class="shell-desktop-heading" :class="{'has-tank-navigation':route.page==='tank'}"><div v-if="route.page==='tank'" class="tank-detail-navigation"><a href="#/tanks" class="shell-icon-button" aria-label="Quay lại Bể của tôi" title="Quay lại Bể của tôi"><AppIcon name="back" :size="20"/></a><label class="shell-field shell-tank-switch"><span class="sr-only">Chọn bể</span><select :value="route.deviceId" @change="switchTank"><option v-for="tank in state.tanks" :key="tank.id" :value="tank.device_id">{{ tank.name }}</option></select></label></div><div class="shell-header-actions"><span class="shell-muted">{{ dateLabel }}</span><button type="button" class="shell-icon-button" :title="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" :aria-label="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" @click="toggleTheme"><AppIcon :name="dark ? 'sun' : 'moon'" /></button></div></div>
+      <div class="shell-desktop-heading" :class="{'has-tank-navigation':back}"><div v-if="back" class="tank-detail-navigation"><a :href="back.href" class="shell-icon-button" :aria-label="`Quay lại ${back.label}`" :title="`Quay lại ${back.label}`"><AppIcon name="back" :size="20"/></a><label v-if="route.page==='tank'" class="shell-field shell-tank-switch"><span class="sr-only">Chọn bể</span><select :value="route.deviceId" @change="switchTank"><option v-for="tank in state.tanks" :key="tank.id" :value="tank.device_id">{{ tank.name }}</option></select></label></div><div class="shell-header-actions"><span class="shell-muted">{{ dateLabel }}</span><button type="button" class="shell-icon-button" :title="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" :aria-label="dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'" @click="toggleTheme"><AppIcon :name="dark ? 'sun' : 'moon'" /></button></div></div>
       <main id="shell-main" ref="main" tabindex="-1" class="shell-main">
         <OverviewView v-if="route.page === 'overview'" />
         <TanksView v-else-if="route.page === 'tanks'" :key="hash" :add-on-open="addOnOpen" />
@@ -66,6 +69,7 @@ onBeforeUnmount(() => {
         <div v-else class="shell-page shell-empty"><h1>Không tìm thấy trang</h1><a href="#/" class="shell-button">Về Tổng quan</a></div>
       </main>
     </div>
+    <AccountDialogs ref="accountDialog" />
   </div>
   <div v-if="updateAvailable || (state.user && state.notice)" class="shell-notices">
     <div v-if="state.user && state.notice" class="shell-notice" role="status">{{ state.notice }}</div>

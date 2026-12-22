@@ -41,6 +41,15 @@
       <main id="main-content" class="dashboard" tabindex="-1">
         <h1 id="page-title" class="sr-only">Giám sát bể nuôi cá</h1>
 
+        <section id="offline-panel" class="offline-panel" aria-labelledby="offline-title" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3l18 18M2 8a16 16 0 0 1 5-3m4-1a16 16 0 0 1 11 4M5 12a11 11 0 0 1 5-3m5 1a11 11 0 0 1 4 2M8 16a6 6 0 0 1 7-1M12 20h.01" /></svg>
+          <div>
+            <h2 id="offline-title"></h2>
+            <p>Chưa biết tình trạng nước lúc này. Kiểm tra nguồn điện và Wi-Fi của thiết bị.</p>
+          </div>
+          <dl id="offline-readings" aria-label="Số đo cuối"></dl>
+        </section>
+
         <section class="kpi-grid" aria-label="Các chỉ số chính">
           <article class="kpi-card" id="temperature-card" data-status="normal">
             <div class="kpi-card__head">
@@ -53,6 +62,7 @@
             <p class="missing-reason" data-missing-reason hidden></p>
             <div class="kpi-card__reading">
             <div class="kpi-card__value"><span data-value>--</span><small>°C</small></div>
+            <p class="usual-note" data-usual hidden></p>
             </div>
             <div class="kpi-card__footer">
               <span class="trend" data-trend>— Đang chờ dữ liệu</span>
@@ -69,6 +79,7 @@
             <p class="missing-reason" data-missing-reason hidden></p>
             <div class="kpi-card__reading">
             <div class="kpi-card__value"><span data-value>--</span><small data-ph-unit></small></div>
+            <p class="usual-note" data-usual hidden></p>
             </div>
             <div class="kpi-card__footer">
               <span class="trend" data-trend>— Đang chờ dữ liệu</span>
@@ -86,6 +97,7 @@
             </div>
             <div class="kpi-card__reading">
             <div class="kpi-card__value"><span data-value>--</span><small>%</small></div>
+            <p class="usual-note" data-usual hidden></p>
             </div>
             <div class="kpi-card__footer">
               <span class="trend" data-trend>— Đang chờ dữ liệu</span>
@@ -128,15 +140,9 @@
                   <button type="button" data-range="1440">24 giờ</button>
                   <button type="button" data-range="10080">7 ngày</button>
                 </div>
+                <button type="button" class="button button--secondary export-open" id="chart-settings" aria-haspopup="dialog">Chỉnh ngưỡng</button>
                 <button type="button" class="button button--secondary export-open" id="export-csv-open" aria-haspopup="dialog">Xuất CSV</button>
               </div>
-            </div>
-            <div class="chart-legend">
-              <span id="clarity-zones" hidden></span>
-              <span><i class="legend-line" id="metric-legend-line"></i><span id="metric-legend">Nhiệt độ</span></span>
-              <span><i class="legend-zone"></i>Vùng an toàn</span>
-              <span><i class="legend-threshold"></i>Ngưỡng cấu hình</span>
-              <button type="button" id="chart-settings" class="settings-text-button">Chỉnh ngưỡng →</button>
             </div>
             <div class="chart-wrap" id="chart-wrap">
               <canvas id="history-chart" role="img" aria-label="Biểu đồ lịch sử nhiệt độ trong 1 giờ qua"></canvas>
@@ -148,6 +154,7 @@
               <span id="chart-summary">Hiển thị 60 mẫu gần nhất</span>
             </div>
             <p id="chart-gaps" class="chart-gaps" hidden></p>
+            <p id="rhythm-note" class="chart-gaps" hidden></p>
           </article>
 
         </section>

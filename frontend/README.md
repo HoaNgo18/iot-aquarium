@@ -24,7 +24,9 @@ npm run build
 
 Vite/Nginx chuyển `/api` và `/ws` tới backend. Phiên đăng nhập dùng cookie httpOnly cùng origin. Không lưu mật khẩu hoặc token trong localStorage; chỉ lưu lựa chọn giao diện và trạng thái thanh bên.
 
-Tổng quan trả lời “có gì cần để ý, hôm nay có gì thay đổi”: một câu tình trạng, xu hướng 24 giờ của ba chỉ số, sự kiện trong 24 giờ và việc trong 7 ngày tới. Trang này không lặp lại số đo hiện tại; số đo và quản lý từng bể nằm ở Bể của tôi. Cảnh báo cùng loại đã kết thúc được gộp thành một dòng. Xu hướng tải lại mỗi 60 giây, sự kiện mỗi 30 giây. Phần giới thiệu dự án nằm trên trang đăng nhập.
+Tổng quan trả lời “có gì cần để ý, hôm nay có gì thay đổi”: một câu tình trạng, 24 giờ của ba chỉ số (mỗi cột là 80% số đo ở giữa của một giờ, nên vài số đo lỗi không kéo giãn biểu đồ), sự kiện trong 24 giờ và việc trong 7 ngày tới. Trang này không lặp lại số đo hiện tại; số đo và quản lý từng bể nằm ở Bể của tôi. Cảnh báo cùng loại đã kết thúc được gộp thành một dòng. Xu hướng tải lại mỗi 60 giây, sự kiện mỗi 30 giây. Phần giới thiệu dự án nằm trên trang đăng nhập.
+
+Nhắc việc có bảng tuần (việc nằm ngay dưới từng ngày) và lịch tháng (kèm danh sách của ngày đang chọn); ngày có việc được kẻ chân. Hồ sơ, ảnh đại diện, đổi mật khẩu và đăng xuất nằm trong menu tài khoản ở thanh bên. Ảnh được cắt vuông 256 px trên trình duyệt trước khi gửi. Các trang con dùng chung nút mũi tên quay lại ở thanh trên (`backTarget` trong `route.ts`).
 
 ## Cấu trúc
 

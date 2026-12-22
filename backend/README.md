@@ -117,6 +117,24 @@ python -m app.evaluation.water_analysis_eval --seeds 30 --out ../docs/results
 python -m app.evaluation.water_analysis_eval --csv duong-dan-file.csv
 ```
 
+## Nhịp riêng của từng bể
+
+Ngưỡng cố định giống nhau cho mọi bể. Phần này học mức bình thường của chính bể đó theo từng giờ trong ngày, để thấy thay đổi
+khi số đo vẫn còn nằm trong ngưỡng. Thuật toán ở `domain/rhythm.py`, không dùng thư viện học máy:
+
+1. Gom 7 ngày gần nhất thành trung vị mỗi 30 phút. Cần ít nhất 4 ngày có dữ liệu, trước đó chỉ báo là đang học.
+2. Mức thường lệ là trung vị của các ngày tại cùng giờ, nên một ngày bất thường không kéo lệch kết quả.
+3. Khoảng dao động cho phép lấy từ chính bể: lần lượt so mỗi ngày với các ngày còn lại, rồi nhân đôi mức lệch thường gặp.
+   Bể ở phòng nóng lạnh thất thường sẽ có khoảng rộng hơn. Mức tối thiểu: 0,8 °C, pH 0,2, độ trong 8%.
+4. Chỉ báo khi cả một giờ liên tục nằm ngoài khoảng, về cùng một phía.
+
+Không báo nếu đã có cảnh báo ngưỡng, dự báo hoặc lỗi đầu dò cho cùng chỉ số, hoặc trong 12 giờ sau khi người dùng ghi việc chăm sóc.
+Ghi "chỉnh máy sưởi" hoặc "hiệu chuẩn lại" thì học lại từ đầu cho chỉ số liên quan. Thay đổi kéo dài khoảng 4 ngày sẽ được coi là
+mức bình thường mới.
+
+Kết quả so với ngưỡng cố định và cách học không theo giờ nằm ở `docs/results/tank_rhythm.md` (dữ liệu giả lập). Chạy lại:
+`python -m app.evaluation.rhythm_eval --seeds 30 --out ../docs/results`.
+
 ## Số đo gửi bù sau khi mất mạng
 
 Thiết bị gửi mẫu mới nhất trước, rồi mới gửi các mẫu đã lưu. Mẫu cũ hơn mẫu mới nhất chỉ được lưu, không chạm vào
@@ -138,5 +156,8 @@ Ngưỡng dùng để xét là ngưỡng đang cài lúc gửi bù, không phả
 2. Điền `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` (không có @) vào `.env.prod` trên máy chủ (máy phát triển: `.env`). Không commit token.
 3. Khởi động lại backend. Migration `0012_telegram` chạy cùng lúc.
 4. Người dùng vào Cài đặt, bấm Kết nối Telegram, rồi bấm Bắt đầu trong Telegram.
+
+Mỗi sự cố chỉ báo một lần khi bắt đầu. Nếu nước lệch thêm 2 °C, 0,5 pH hoặc 15% độ trong so với lần báo trước thì bot
+nhắn lại, cách nhau ít nhất 10 phút. Lỗi đầu dò chỉ được báo khi mất số đo liên tục 60 giây.
 
 Backend tự hỏi Telegram (long polling), nên không cần webhook hay mở cổng. Mỗi token chỉ chạy trên một backend.

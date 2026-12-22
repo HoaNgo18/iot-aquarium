@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from secrets import token_urlsafe
 
-from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, false, func, true
+from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -165,6 +165,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    avatar: Mapped[str | None] = mapped_column(Text, deferred=True)  # Loaded only when a profile is returned.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     tanks: Mapped[list[Tank]] = relationship(back_populates="owner", cascade="all, delete-orphan")
@@ -263,7 +264,7 @@ class TelegramLink(Base):
 class TelegramMessage(Base):
     __tablename__ = "telegram_messages"
     __table_args__ = (
-        CheckConstraint("kind IN ('opened', 'closed')", name="ck_telegram_kind"),
+        CheckConstraint("kind IN ('opened', 'worse', 'closed')", name="ck_telegram_kind"),
         CheckConstraint("status IN ('pending', 'sent', 'skipped', 'failed')", name="ck_telegram_status"),
         Index("ix_telegram_messages_status_due", "status", "due_at"),
     )
@@ -276,3 +277,4 @@ class TelegramMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    value: Mapped[float | None] = mapped_column(Float)  # Reading told in a "worse" message

@@ -24,15 +24,28 @@ class ForecastResponse(UTCResponse):
     latest_at: datetime
 
 
+class UsualResponse(BaseModel):
+    """What this tank normally shows at this time of day. Levels are null while still learning."""
+    ready: bool
+    days: int
+    days_needed: int
+    expected: float | None
+    low: float | None
+    high: float | None
+    direction: Literal["up", "down"] | None
+
+
 class MetricInsight(BaseModel):
     current: float | None
     trend: Literal["up", "down", "stable", "unknown"]
     slope_per_hour: float | None
     outside: bool
+    outside: bool
     reliable: bool
     issues: list[str]
     summary: str
     forecast: ForecastResponse | None
+    usual: UsualResponse | None
 
 
 class EventInsight(UTCResponse):
@@ -50,8 +63,11 @@ class Advice(BaseModel):
 
 class InsightsResponse(UTCResponse):
     at: datetime | None
+    connection: Literal["live", "stale", "offline"]
     level: Literal["ok", "watch", "act", "unknown"]
     headline: str
+    focus: Literal["temperature", "ph", "clarity"] | None
+    alert_id: int | None
     connection: Literal["live", "stale", "offline"]
     focus: str | None
     alert_id: int | None

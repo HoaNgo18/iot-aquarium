@@ -31,6 +31,7 @@ OneWire bus;
 DallasTemperature temperature(&bus);
 DeviceAddress address{};
 bool found = false, converting = false;
+unsigned temperatureFailures = 0;
 float temperatureC = aquarium::missing();
 std::uint32_t conversionStarted = 0, temperatureAt = 0, discoveryAt = 0, analogAt = 0;
 aquarium::AnalogFilter phFilter, turbidityFilter;
@@ -55,10 +56,19 @@ void pollTemperature(std::uint32_t now) {
     if (!found && aquarium::elapsed(now, discoveryAt, 5000)) discoverTemperature(now);
     if (!found) return;
     if (converting && aquarium::elapsed(now, conversionStarted, 800)) {
-        temperatureC = aquarium::calibratedTemperature(temperature.getTempC(address), sensor_config::TEMPERATURE_OFFSET_C);
-        temperatureAt = conversionStarted + 800;
+        const float value = aquarium::calibratedTemperature(temperature.getTempC(address), sensor_config::TEMPERATURE_OFFSET_C);
         converting = false;
-        if (!std::isfinite(temperatureC)) { found = false; discoveryAt = now; }
+        if (std::isfinite(value)) {
+            temperatureC = value;
+            temperatureAt = conversionStarted + 800;
+            temperatureFailures = 0;
+        } else if (++temperatureFailures >= 3) {
+            // One failed read is common while the cable is being moved. readSensors() already
+            // rejects a value older than 2.5 s, so a real fault still turns into null.
+            temperatureFailures = 0;
+            found = false;
+            discoveryAt = now;
+        }
     }
     if (found && !converting) {
         temperature.requestTemperatures();

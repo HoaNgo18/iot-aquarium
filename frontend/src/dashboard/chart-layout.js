@@ -5,25 +5,36 @@ export function clarityScale(values, rules) {
   return { min, max, ticks: [...new Set([min, rules.cloudy_below_pct, rules.clear_min_pct, 100, max])].sort((a, b) => a - b) };
 }
 
-// Long gaps take a short, explicit break instead of consuming most of the plot.
-export function compressedTimeline(rows, metric, gapLimit, now = null) {
+// Extra room around the data, but never past the physical limits of the metric.
+export function paddedRange(min, max, padding, floor = -Infinity, ceiling = Infinity) {
+  return { min: Math.min(min, Math.max(floor, min - padding)), max: Math.max(max, Math.min(ceiling, max + padding)) };
+}
+
+// Positions are elapsed milliseconds, so equal distances always mean equal time.
+export function chartTimeline(rows, metric, gapLimit, now = null) {
   const data = rows.filter(row => Number.isFinite(row[metric]));
-  const positions = [0], gaps = [];
+  const start = data.length ? +data[0].time : 0;
+  const position = time => +time - start;
+  const positions = data.map(row => position(row.time));
+  const gaps = [];
   for (let i = 1; i < data.length; i++) {
-    const elapsed = data[i].time - data[i - 1].time;
-    if (elapsed > gapLimit) gaps.push({ index: i, from: data[i - 1].time, to: data[i].time });
-    positions.push(positions[i - 1] + (elapsed > gapLimit ? gapLimit * .15 : elapsed));
+    if (positions[i] - positions[i - 1] > gapLimit) gaps.push({ from: data[i - 1].time, to: data[i].time });
   }
-  let span = positions.at(-1) || 1;
   const tail = data.length && now !== null && now - data.at(-1).time > gapLimit
-    ? { from: data.at(-1).time, to: new Date(now), position: positions.at(-1) } : null;
-  if (tail) span += Math.max(span * .25, gapLimit * .15);
-  function position(time) {
-    if (tail && time > data.at(-1).time) return tail.position + Math.min(1, (time - tail.from) / (tail.to - tail.from)) * (span - tail.position);
-    if (data.length < 2) return tail ? 0 : span / 2;
-    const index = data.findIndex(row => row.time >= time);
-    if (index <= 0) return index === -1 ? span : 0;
-    return positions[index - 1] + (time - data[index - 1].time) / (data[index].time - data[index - 1].time) * (positions[index] - positions[index - 1]);
+    ? { from: data.at(-1).time, to: new Date(now) } : null;
+  const span = (tail ? position(tail.to) : positions.at(-1)) || 1;
+  return { data, positions, gaps, span, position, tail, start };
+}
+
+const MINUTE = 60000, DAY = 1440 * MINUTE, VN_OFFSET = 7 * 60 * MINUTE;
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880].map(minutes => minutes * MINUTE);
+
+// Round clock times in Vietnam time. Short spans under a minute get no tick here.
+export function timeTicks(start, span, maxCount) {
+  const step = TICK_STEPS.find(value => span / value <= maxCount) ?? Math.ceil(span / maxCount / DAY) * DAY;
+  const ticks = [];
+  for (let at = Math.ceil((start + VN_OFFSET) / step) * step - VN_OFFSET; at <= start + span; at += step) {
+    ticks.push({ time: new Date(at), isDay: (at + VN_OFFSET) % DAY === 0 });
   }
-  return { data, positions, gaps, span, position, tail };
+  return ticks;
 }
