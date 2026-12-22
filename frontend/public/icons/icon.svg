@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>AquaSense</title>
-  <circle cx="256" cy="256" r="256" fill="white"/>
-  <path fill="black" d="M461 253C400 122 257 91 157 220Q116 178 68 157Q91 256 68 355Q116 334 157 292C257 421 400 382 461 253Z"/>
-  <circle cx="374" cy="214" r="20" fill="white"/>
-  <path d="M53 260Q106 314 159 268T265 268T371 268T477 268" fill="none" stroke="white" stroke-width="23"/>
+  <circle cx="256" cy="256" r="248" fill="white"/>
+  <g transform="translate(256 256) scale(1.055) translate(-256 -256)">
+    <path fill="black" d="M478 256C411 107 257 82 153 217Q109 173 58 155Q84 256 58 357Q109 339 153 295C257 430 411 405 478 256Z"/>
+    <circle cx="383" cy="210" r="21" fill="white"/>
+    <path d="M43 265Q98 319 153 270T263 270T373 270T483 270" fill="none" stroke="white" stroke-width="24"/>
+  </g>
 </svg>
