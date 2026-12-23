@@ -8,7 +8,7 @@ import {formatStamp,numberText} from '../app/format'
 import {tankHref} from '../app/route'
 import {describeTank} from '../app/overview'
 import {FIELD_UNITS} from '../app/insights'
-import {describeAlert} from '../dashboard/alert-list.js'
+import {describeAlert,seenMessage} from '../dashboard/alert-list.js'
 import type {AlertRecord} from '../types/monitoring'
 import AppIcon from '../components/AppIcon.vue'
 import CareLogPanel from '../components/CareLogPanel.vue'
@@ -39,7 +39,8 @@ async function viewed() {
       method: 'POST', signal: controller.signal,
     })
     incident.value.acknowledged_at = result.acknowledged_at
-    session.notify('Đã đánh dấu là đã xem', `${title.value}.`)
+    const message = seenMessage(result)
+    session.notify(message.title, message.detail)
     void load()
     void session.refresh(true)
   } catch (e) {

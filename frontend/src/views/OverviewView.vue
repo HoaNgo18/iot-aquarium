@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
       <section class="legend-panel">
         <h2>Chú thích biểu tượng</h2>
         <ul class="legend">
-          <li v-for="[kind, label] in legend" :key="label"><LevelGlyph :kind="kind"/>{{ label }}</li>
+          <li v-for="[kind, label] in legend" :key="label"><LevelGlyph :kind="kind" :wave="!kind"/>{{ label }}</li>
         </ul>
       </section>
     </template>
@@ -282,6 +282,7 @@ onBeforeUnmount(() => {
 .legend { display:flex; justify-content:space-between; gap:10px; list-style:none; margin:0; padding:0 }
 .legend li { display:flex; align-items:center; gap:9px; min-height:36px; font-size:var(--caption-size) }
 .legend .glyph { width:38px; height:30px }
+.legend .glyph.wave { width:43px }
 @media(max-width:800px) {
   .legend { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px }
   .shell-main > .overview { --caption-size:14px }
@@ -290,6 +291,7 @@ onBeforeUnmount(() => {
 @media(max-width:540px) {
   .legend { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .legend li { flex-direction:row; text-align:left; gap:6px }
+  .legend .glyph { width:43px }
 }
 @media(min-width:861px) {
   .shell-main > .overview { flex:1 0 0; min-height:0; padding-block:14px }

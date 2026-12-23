@@ -97,7 +97,8 @@ export function createSession() {
     clear(); state.expired = false
   }
   const dueReminders = computed(() => state.reminders.filter(item => ['overdue', 'today'].includes(reminderGroup(item, state.now))))
-  const notificationCount = computed(() => state.tanks.reduce((total, tank) => total + tank.open_alerts, 0) + dueReminders.value.length)
+  // An alert that was marked as seen stays in the list but is no longer news.
+  const notificationCount = computed(() => state.alerts.filter(alert => !alert.acknowledged_at).length + dueReminders.value.length)
   const tick = setInterval(() => {
     state.now = new Date()
     if (!document.hidden) void refresh()

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { alertKind, alertSections, alertStatus, describeAlert } from '../src/dashboard/alert-list.js'
+import { alertKind, alertSections, alertStatus, describeAlert, seenMessage } from '../src/dashboard/alert-list.js'
 
 const now = Date.parse('2026-12-22T12:00:00Z')
 const row = (id, change = {}) => ({ id, alert_type: 'ph', message: 'pH 9,1, cao hơn mức 8,5', started_at: new Date(now - id * 60000).toISOString(),
@@ -49,4 +49,21 @@ test('notification glyphs distinguish water, forecast, probe and connectivity al
   assert.deepEqual(describeAlert(cloudy), { title: 'Nước đục', detail: 'Độ trong 51% · ngưỡng 70%' })
   assert.equal(alertKind(row(4, { alert_type: 'sensor_error_ph' })), 'warning')
   assert.equal(alertKind(row(5, { alert_type: 'offline' })), 'lost')
+})
+
+test('a fast change says which way it went and has no recovery', () => {
+  const fast = row(1, { alert_type: 'sudden_temperature', value_at_start: 26, peak_value: 24.2, threshold_low: null, threshold_high: null,
+    message: 'Nhiệt độ giảm nhanh từ 26,0 °C xuống 24,2 °C trong khoảng 3 phút. Chưa tới ngưỡng 22,0 °C.' })
+  assert.equal(alertKind(fast), 'low')
+  assert.deepEqual(describeAlert(fast), { title: 'Nhiệt độ giảm nhanh', detail: 'Từ 26,0 °C xuống 24,2 °C trong khoảng 3 phút' })
+  assert.equal(alertKind({ ...fast, peak_value: 28 }), 'high')
+})
+
+test('the pop-up after marking an alert as seen is one sentence about that alert', () => {
+  const seen = change => seenMessage(row(1, change))
+  assert.deepEqual(seen({ alert_type: 'offline' }), { title: 'Đã xem cảnh báo mất kết nối', detail: 'Cảnh báo tự đóng khi thiết bị kết nối lại.' })
+  assert.deepEqual(seen({ alert_type: 'sensor_error_ph' }), { title: 'Đã xem cảnh báo lỗi đầu dò pH', detail: 'Cảnh báo tự đóng khi đầu dò đo lại được.' })
+  assert.deepEqual(seen({}), { title: 'Đã xem cảnh báo pH cao', detail: 'Cảnh báo tự đóng khi nước trở lại bình thường.' })
+  assert.equal(seen({ alert_type: 'forecast_clarity', message: 'Báo sớm: độ trong.' }).title, 'Đã xem báo sớm độ trong')
+  assert.equal(seen({ alert_type: 'offline', ended_at: new Date(now).toISOString() }).detail, '')
 })

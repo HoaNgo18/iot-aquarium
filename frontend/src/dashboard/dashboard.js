@@ -3,12 +3,12 @@ import { sensorSummary, CLARITY_DISPLAY_MAX_PCT } from './presentation.js';
 import { mountSettingsDrawer } from './settings-drawer.js';
 import { meterScale, chartTimeline, clarityScale, labelledPoints, niceScale, timeTicks } from './chart-layout.js';
 import { lastKnownReading, readingState, phReading, metricCardStatus, METRIC_CARD_STATUSES } from './reading-state.js';
-import { alertSections } from './alert-list.js';
+import { alertSections, seenMessage } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
 import { savedMessage } from './settings-domain.js';
 import { showToast } from '../app/toast';
 
-export function mountDashboard(root, deviceId, realtimeLabel, getAdvice, onSettingsSaved) {
+export function mountDashboard(root, deviceId, realtimeLabel, getAdvice, onSaved) {
 const lifetime = new AbortController();
 const request = (id, suffix, options = {}) => apiRequest(id, suffix, { ...options, signal: lifetime.signal });
 const listeners = [];
@@ -386,6 +386,18 @@ function renderAlerts() {
 
 function renderAll() { updateHeader(); updateKpis(); updateChart(); renderAlerts(); }
 
+let remarkShown = false;
+// A probe remark has no alert, so its reason stands on the metric card.
+function setRemark(remark) {
+  for (const [metric, id] of [['temperature', 'temperature'], ['ph', 'ph'], ['clarity', 'turbidity']]) {
+    const note = $(`#${id}-card .meter-note`), text = remark?.metric === metric ? remark.text : '';
+    note.hidden = !text;
+    if (note.textContent !== text) note.textContent = text;
+  }
+  if (!remark || remarkShown || getActiveAlerts().length) return;
+  remarkShown = metricChosen = true; state.metric = remark.metric; updateChart();
+}
+
 let refreshController, failures = 0, metricChosen = false;
 // The chart opens on what has a problem now.
 function alertMetric() { return getActiveAlerts().map(row => ['temperature', 'ph', 'clarity'].find(key => row.alert_type.endsWith(key))).find(Boolean); }
@@ -455,7 +467,7 @@ listen($('#clarity-save'), 'click', async () => {
   }
 });
 $$('[data-metric]').forEach(button => listen(button, 'click', () => {
-  metricChosen = true; state.metric = button.dataset.metric; updateChart();
+  metricChosen = remarkShown = true; state.metric = button.dataset.metric; updateChart();
 }));
 $$('[data-range]').forEach((button) => listen(button, 'click', () => {
   $$('[data-range]').forEach((item) => { const active = item === button; item.classList.toggle('is-active', active); item.setAttribute('aria-pressed', String(active)); });
@@ -506,7 +518,12 @@ listen($('#export-csv-form'), 'submit', async event => {
 listen(root, 'click', async event => {
   const button = event.target.closest('[data-ack]'); if (!button) return;
   const deviceId = state.deviceId; button.disabled = true;
-  try { await request(deviceId, `/alerts/${button.dataset.ack}/acknowledge`, { method: 'POST' }); showToast('Đã đánh dấu là đã xem', 'Cảnh báo vẫn mở đến khi bể trở lại bình thường.'); if (deviceId === state.deviceId) await refreshData(); }
+  try {
+    const { title, detail } = seenMessage(await request(deviceId, `/alerts/${button.dataset.ack}/acknowledge`, { method: 'POST' }));
+    showToast(title, detail);
+    onSaved?.();
+    if (deviceId === state.deviceId) await refreshData();
+  }
   catch (error) { showToast('Chưa đánh dấu được', error.message, 'error'); button.disabled = false; }
 });
 listen(window, 'beforeunload', (event) => { if (!settingsDrawer.dirty()) return; event.preventDefault(); event.returnValue = ''; });
@@ -533,7 +550,7 @@ const settingsDrawer = mountSettingsDrawer(root, {
     state.previewConfig = null;
     updateChart();
     updateKpis();
-    onSettingsSaved?.();
+    onSaved?.();
   },
   onBaseline: openBaselineConfirmation,
 });
@@ -544,7 +561,7 @@ const pollTimer = setInterval(() => { if (!document.hidden && realtimeLabel() !=
 let lastChartClock = Date.now();
 const ageTimer = setInterval(() => { updateHeader(); updateKpis(); if (Date.now() - lastChartClock >= 30000) { chart.draw(); lastChartClock = Date.now(); } }, 1000);
 
-return { refresh: () => refreshData(true), dirty: () => settingsDrawer.dirty(), dispose() {
+return { refresh: () => refreshData(true), setRemark, dirty: () => settingsDrawer.dirty(), dispose() {
   lifetime.abort(); refreshController?.abort(); clearInterval(pollTimer); clearInterval(ageTimer);
   settingsDrawer.dispose(); chart.resizeObserver.disconnect(); listeners.forEach(remove => remove());
 } };

@@ -8,7 +8,7 @@ import { dueLabel } from '../app/reminders'
 import LevelGlyph from '../components/LevelGlyph.vue'
 import AppIcon from '../components/AppIcon.vue'
 const session = useSession(), state = session.state
-const alerts = computed(() => [...state.alerts].sort((a, b) => b.started_at.localeCompare(a.started_at))
+const alerts = computed(() => [...state.alerts].sort((a, b) => Number(!!a.acknowledged_at) - Number(!!b.acknowledged_at) || b.started_at.localeCompare(a.started_at))
   .map(alert => ({ ...alert, kind: alertKind(alert), title: describeAlert(alert).title })))
 const reminders = computed(() => [...session.dueReminders.value].sort((a,b) => a.due_date.localeCompare(b.due_date)))
 const error = computed(() => state.tanksError || state.alertsError || state.remindersError)
@@ -45,6 +45,7 @@ const empty = computed(() => !reminders.value.length && !alerts.value.length)
                 <h3>{{ alert.title }}</h3>
                 <p>{{ alert.tank_name }}</p>
               </div>
+              <small v-if="alert.acknowledged_at">Đã xem</small>
               <AppIcon name="next" :size="18" />
             </a>
           </li>
