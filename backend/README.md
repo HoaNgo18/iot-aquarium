@@ -133,6 +133,7 @@ python -m app.evaluation.water_analysis_eval --csv duong-dan-file.csv
 `domain/sudden_change.py` chạy với từng số đo mới (5 giây một lần), không chờ chạm ngưỡng:
 
 1. Mức hiện tại là trung vị 50 giây gần nhất, nên bọt khí hoặc một số đo hỏng không gây báo nhầm.
+   Số đo nhảy đột ngột phải giữ hơn 40 giây mới được tính, vì nước trong bể không thể nhảy như vậy.
 2. So với mức của 3, 6, 10, 15 và 60 phút trước. Báo khi đổi từ 1 °C, pH 0,3 hoặc độ trong giảm 12%, và lớn hơn 5 lần độ nhiễu của đầu dò.
 3. Các mức trong 15 phút gần nhất phải cùng cho thấy thay đổi, nên đầu dò nhấc ra rồi cắm lại không bị báo lần hai.
 4. Nếu nước còn đổi đều thì ước lượng thời gian tới ngưỡng.
@@ -141,6 +142,20 @@ Không báo trong 6 phút đầu sau khi có số đo trở lại, hoặc 1 gi�
 quay về mức cũ, hoặc khi cảnh báo ngưỡng tiếp quản. Thay đổi xảy ra lúc mất mạng không được xét. Telegram chờ 15 giây để gộp các chỉ số cùng đổi vào một tin.
 
 Đánh giá trên dữ liệu giả lập: `python -m app.evaluation.sudden_eval --seeds 30 --out ../docs/results`.
+
+## Nước đổi thật hay do đầu dò
+
+Khi có thay đổi nhanh, `domain/cause.py` chọn một trong năm nguyên nhân: thay nước, đầu dò bị nhấc ra, dây lỏng, đầu dò bám bẩn hoặc bọt khí,
+nước đổi thật. Cách tính là Naive Bayes trên năm dấu hiệu lấy từ cả ba đầu dò:
+
+- nhiều chỉ số có đổi cùng lúc không, thay đổi có dồn vào 20 giây đầu không, số đo có dao động mạnh hơn trước không,
+  có lúc nào mất số đo không, và số đo có trở về mức cũ không.
+
+Dấu hiệu chưa quan sát được thì bỏ qua, nên câu trả lời chắc dần sau vài phút. Chỉ nói "nhiều khả năng" khi xác suất từ 75%, nếu không thì
+liệt kê các khả năng thường gặp. Việc đã ghi trong nhật ký luôn được ưu tiên. Bảng xác suất hiện là ước lượng ban đầu, cần thay bằng số đếm
+từ các lần thử thật. Bọt khí và nước đục thật cho tín hiệu gần giống nhau, chỉ phân biệt chắc được bằng mắt.
+
+`python -m app.evaluation.cause_eval --seeds 200 --out ../docs/results`
 
 ## Nhịp riêng của từng bể
 

@@ -24,7 +24,7 @@ from app.models import Alert, Tank, TelegramLink, TelegramMessage, Telemetry
 from app.services.device_settings import effective_settings
 from app.services.insights import build_insights, explain_incident
 from app.services.sensor_errors import OFFLINE_SENSOR_MESSAGE, utc
-from app.services.sudden_change import SUDDEN
+from app.services.sudden_change import SUDDEN, cause_of
 
 VN = timezone(timedelta(hours=7))
 POLL_SECONDS = 5  # Short enough for a clean shutdown
@@ -35,6 +35,7 @@ LINK_MINUTES = 10
 WORSE_STEP = {"temperature": 2.0, "ph": 0.5, "clarity": 15.0}  # Further from the limit than last told
 WORSE_GAP = timedelta(minutes=10)
 WORSE_CHECK_SECONDS = 30
+TOGETHER = timedelta(minutes=10)
 RED, YELLOW, GREEN, WHITE = "🔴", "🟡", "🟢", "⚪"  # Past a limit, look soon, fine again, not known
 
 
@@ -202,6 +203,8 @@ def opened_text(tank_name: str, alert: Alert, advice: list[dict], together: tupl
     if not alert.alert_type.startswith(EARLY):
         problem = f"{problem.rstrip('.')}. {since}"
     tips = advice[0] if advice else {"cause": "", "check": ""}
+    if alert.alert_type.startswith(SUDDEN) and tips["cause"].startswith("Nhiều khả năng"):
+        tips = {**tips, "cause": f"{tips['cause']}. {tips['evidence']}"}
     dot = YELLOW if alert.alert_type.startswith(EARLY) else RED
     return message_text(dot, tank_name, _title(alert, together), problem, tips["cause"], tips["check"])
 
@@ -219,6 +222,9 @@ def past_text(tank_name: str, alert: Alert) -> str:
 
 
 def closed_text(tank_name: str, alert: Alert) -> str:
+    if alert.alert_type.startswith(SUDDEN):
+        return (f"{GREEN} <b>{escape(tank_name)} · Số đo đã về như cũ</b>\n"
+                "Nhiều khả năng đầu dò bị chạm hoặc nhấc ra, không phải nước có vấn đề.")
     kind = category(alert.alert_type)
     title = ("Đã kết nối lại" if kind == "connectivity"
              else f"Đầu dò {SENSOR_LABELS.get(alert.alert_type.removeprefix('sensor_error_'), 'cảm biến')} đã đo lại được" if kind == "sensor"
@@ -264,6 +270,18 @@ def _wanted(session: Session, message: TelegramMessage, alert: Alert, link: Tele
         return alert.ended_at is None
     if alert.message == OFFLINE_SENSOR_MESSAGE:
         return False  # Closed because the device went offline, the probe did not recover.
+    if alert.alert_type.startswith(SUDDEN):  # Worth telling when it was a probe: nothing to worry about.
+        first = session.get(TelegramMessage, (alert.id, message.user_id, "opened"))
+        if not link.notify_recovery or first is None or first.status != "sent":
+            return False
+        began = utc(alert.detected_at or alert.started_at)
+        earlier = session.scalar(select(Alert.id).where(
+            Alert.device_id == alert.device_id, Alert.id < alert.id, Alert.alert_type.like(f"{SUDDEN}%"),
+            Alert.detected_at >= began - TOGETHER).limit(1))
+        if earlier is not None:
+            return False  # One lifted holder moves every probe, and is told once.
+        verdict = cause_of(session, alert, datetime.now(timezone.utc))
+        return verdict.sure and verdict.is_probe and verdict.seen.get("returned", False)
     # Only report recovery for incidents the person was told about. An early warning has no recovery.
     told = [session.get(TelegramMessage, (alert.id, message.user_id, kind)) for kind in ("opened", "worse")]
     return link.notify_recovery and not early and any(row is not None and row.status == "sent" for row in told)

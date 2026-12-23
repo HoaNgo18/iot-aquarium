@@ -18,6 +18,7 @@ Point = tuple[float, float]
 @dataclass(frozen=True)
 class SuddenConfig:
     recent_s: float = 50
+    held_s: float = 80
     min_recent: int = 5
     lags_s: tuple[int, ...] = (180, 360, 600, 900, 3600)
     agree_up_to_s: int = 900  # An hour ago the water may have been on its way up or down.
@@ -84,7 +85,12 @@ def detect(metric: str, points: list[Point], now: float, config: SuddenConfig = 
             return None
         middle = [v for t, v in points if abs(now - lag / 2 - t) <= config.around_s]
         share = (median(middle) - before) / delta if len(middle) >= config.min_around else 0
-        return Change(before, level, lag, 0.25 <= share <= 0.75)
+        gradual = 0.25 <= share <= 0.75
+        if not gradual:  # Tank water cannot jump, a touched probe can: such a change has to last longer.
+            held = [v for t, v in points if 0 <= now - t <= config.held_s]
+            if abs(median(held) - before) < needed:
+                return None
+        return Change(before, level, lag, gradual)
     return None
 
 

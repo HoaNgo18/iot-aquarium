@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from app.domain.cause import Verdict
 from app.domain.water_analysis import Analysis, Event, MetricAnalysis
 
 NAMES = {"temperature": "Nhiệt độ", "ph": "pH", "clarity": "Độ trong"}
@@ -38,6 +39,23 @@ SUDDEN = {
                    "Xem vừa cho gì vào bể không và đầu dò còn ngập không. Chưa nên tự chỉnh pH ngay."),
     ("clarity", "down"): ("Cặn bị khuấy lên, cho ăn nhiều, hoặc bọt khí bám vào đầu dò",
                           "Nhìn nước bằng mắt trước. Nếu nước vẫn trong thì lau nhẹ đầu dò."),
+}
+
+CAUSES = {
+    "water_change": ("vừa thay hoặc thêm nước",
+                     "Nếu đúng, ghi vào nhật ký để bể hiểu thay đổi này. Nếu không, xem đầu dò còn ngập trong nước không."),
+    "lifted": ("đầu dò bị nhấc khỏi nước hoặc bị chạm vào", "Đặt đầu dò ngập lại trong nước. Chưa cần xử lý nước."),
+    "loose": ("dây đầu dò bị lỏng", "Cắm chặt lại dây. Đo lại trước khi xử lý nước."),
+    "dirty": ("bọt khí hoặc cặn bám vào đầu dò", "Nhìn nước bằng mắt trước. Nếu nước vẫn trong thì lau nhẹ đầu dò."),
+}
+WATER = {
+    ("temperature", "down"): ("nước lạnh đi thật, có thể máy sưởi mất điện",
+                              "Xem máy sưởi có điện không. Rút điện máy sưởi trước khi cho tay vào bể."),
+    ("temperature", "up"): ("nước nóng lên thật, có thể máy sưởi không tự ngắt",
+                            "Xem máy sưởi có tắt khi đủ nhiệt không. Nếu nước vẫn nóng lên thì rút điện máy sưởi."),
+    ("ph", "down"): ("pH của nước giảm thật", "Xem vừa cho gì vào bể không. Chưa nên tự chỉnh pH ngay."),
+    ("ph", "up"): ("pH của nước tăng thật", "Xem vừa cho gì vào bể không. Chưa nên tự chỉnh pH ngay."),
+    ("clarity", "down"): ("nước đục lên thật", "Xem cặn có bị khuấy lên không. Kiểm tra bông lọc và lượng thức ăn."),
 }
 
 
@@ -113,10 +131,25 @@ def event_text(event: Event, care: list[CareAction]) -> str:
     return f"{changes}. Chỉ một chỉ số đổi đột ngột."
 
 
-def sudden_suggestion(metric: str, direction: str, evidence: str, others: list[str], care: CareAction | None) -> Suggestion:
+def _reasons(seen: dict[str, bool]) -> str:
+    """The observations behind a verdict, in one sentence."""
+    texts = [text for name, value, text in (
+        ("together", True, "nhiều chỉ số đổi cùng lúc"), ("together", False, "chỉ một chỉ số đổi"),
+        ("gaps", True, "có lúc không đọc được số đo"),
+        ("abrupt", True, "số đo nhảy trong vài giây"), ("abrupt", False, "số đo đổi từ từ"),
+        ("shaky", True, "dao động mạnh hơn trước"), ("returned", True, "rồi trở về như cũ")) if seen.get(name) is value]
+    text = ", ".join(texts)
+    return f"{text[0].upper()}{text[1:]}." if text else ""
+
+
+def sudden_suggestion(metric: str, direction: str, evidence: str, others: list[str], care: CareAction | None,
+                      verdict: Verdict | None = None) -> Suggestion:
     """The change is minutes old, so the evidence is which probes moved together and what the owner logged."""
     if care:
         return Suggestion(f"Do lần {CARE[care.action]} gần đây", evidence, "Theo dõi thêm 1 đến 2 giờ xem số đo có ổn định lại không.")
+    if verdict is not None and verdict.sure:
+        cause, check = CAUSES.get(verdict.cause) or WATER[metric, direction]
+        return Suggestion(f"Nhiều khả năng {cause}", _reasons(verdict.seen) or evidence, check)
     if others:
         names = " và ".join(NAMES[m] if m == "ph" else NAMES[m].lower() for m in others)
         return Suggestion("Vừa thay nước hoặc các đầu dò bị nhấc khỏi nước", f"{evidence} {names[0].upper() if names[0] != 'p' else 'p'}{names[1:]} cũng đổi cùng lúc.",

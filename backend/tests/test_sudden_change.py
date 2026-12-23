@@ -10,10 +10,11 @@ from sqlalchemy.pool import StaticPool
 from app.config import Settings
 from app.database import Base
 from app.domain.sudden_change import detect
+from app.evaluation import cause_eval
 from app.ingest import ingest_message
 from app.models import Alert, CareLog, ClarityBaseline, Device, Tank, TelegramLink, TelegramMessage, Telemetry, User
 from app.services import rhythm
-from app.services.insights import build_insights, check_forecasts
+from app.services.insights import build_insights, check_forecasts, explain_incident
 from app.services.telegram import YELLOW, Reply, deliver_one, message_text
 
 START = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=3)
@@ -25,7 +26,7 @@ def series(value, seconds=1200, noise=0.0, seed=1):
 
 
 def test_step_and_ramp_are_found_and_slow_drift_is_not():
-    step = detect("temperature", series(lambda t: 26 if t < 1170 else 24.5, noise=0.03), 1200)
+    step = detect("temperature", series(lambda t: 26 if t < 1140 else 24.5, noise=0.03), 1200)
     assert step.direction == "down" and step.seconds == 180 and not step.gradual and step.seconds_to(22) is None
     ramp = detect("temperature", series(lambda t: 26 - t / 600, noise=0.03), 1200)
     assert ramp.gradual and ramp.seconds_to(22) == pytest.approx(1200, rel=0.15)
@@ -156,3 +157,35 @@ def test_closes_when_readings_stop(sessions):
 def test_names_from_people_cannot_break_the_message():
     text = message_text(YELLOW, "Bể <b> & cá", "pH quá thấp", "pH 6,3.", "Nước ít đệm", "Hút cặn. Đo lại sau 1 giờ.")
     assert "Bể &lt;b&gt; &amp; cá · pH quá thấp" in text and "1. Hút cặn.\n2. Đo lại sau 1 giờ." in text
+
+
+def test_short_lift_is_called_a_probe_and_told_when_it_is_over(sessions):
+    out = lambda t: 900 <= t < 1200
+    args = (lambda t: 24 if out(t) else 26, lambda t: 6.6 + 0.1 * (-1) ** (t // 5) if out(t) else 7.2, lambda t: 1500 if out(t) else 1900)
+    store(sessions, 0, 880)
+    feed(sessions, 880, 1000, *args)
+    assert len(deliver(sessions)) == 1
+    feed(sessions, 1000, 1500, *args)
+    [text] = deliver(sessions)  # Three alerts closed, one message
+    assert "🟢" in text and "Số đo đã về như cũ" in text and "đầu dò" in text
+    with sessions() as db:
+        alert = db.scalar(select(Alert))
+        [advice] = explain_incident(db, db.get(Tank, 1), alert)
+    assert advice["cause"] == "Nhiều khả năng đầu dò bị nhấc khỏi nước hoặc bị chạm vào"
+    assert "trở về như cũ" in advice["evidence"] and "Chưa cần xử lý nước" in advice["check"]
+
+
+def test_cold_water_that_stays_is_not_blamed_on_a_probe(sessions):
+    def slow(start, end, before, after):
+        return lambda t: before + (after - before) * min(1, max(0, t - start) / (end - start))
+    args = (slow(900, 1080, 26, 24), slow(900, 1080, 7.2, 6.8), slow(900, 1080, 1900, 1800))
+    store(sessions, 0, 880)
+    feed(sessions, 880, 1300, *args)
+    [text] = deliver(sessions)
+    assert "Nhiều khả năng vừa thay hoặc thêm nước" in text and "đổi từ từ" in text
+
+
+@pytest.mark.parametrize("cause", ["water_change", "lifted", "loose"])
+def test_cause_is_found_in_most_simulated_trials(cause):
+    answers = [answer for _, answer in (cause_eval.run((cause, seed)) for seed in range(20)) if answer]
+    assert len(answers) >= 12 and sum(a[-1].cause == cause for a in answers) >= 0.8 * len(answers)

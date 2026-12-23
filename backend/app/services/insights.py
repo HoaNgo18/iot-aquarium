@@ -19,7 +19,7 @@ from app.repositories.alerts import apply_decision, get_active_alert
 from app.services.device_settings import effective_settings
 from app.services.rhythm import EXPLAINING, unusual_text, usual_levels, usual_text
 from app.services.sensor_errors import utc
-from app.services.sudden_change import SUDDEN, active_sudden, close_silent
+from app.services.sudden_change import SUDDEN, active_sudden, cause_of, close_silent, related_change
 
 HISTORY = timedelta(seconds=max(w.length_s for w in DEFAULT_CONFIG.windows))
 MOVED_TOLD = timedelta(hours=1)  # A probe that jumped once and then stayed steady needs no reminder all day.
@@ -172,7 +172,7 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
 
     advice = []
     if sudden and alert_id == sudden[0].id:
-        advice.append(_sudden_advice(session, sudden[0], care))
+        advice.append(_sudden_advice(session, sudden[0], care, now))
     for metric in [] if advice else focus:
         item = metrics[metric]
         if metric in silent:
@@ -224,7 +224,7 @@ def _metric(metric: str, item: MetricAnalysis, at: datetime, usual: Usual) -> di
     }
 
 
-def _sudden_advice(session: Session, alert: Alert, care: list[CareAction]) -> dict:
+def _sudden_advice(session: Session, alert: Alert, care: list[CareAction], now: datetime) -> dict:
     metric, started = water_metric(alert.alert_type), utc(alert.started_at)
     detected = utc(alert.detected_at or alert.started_at)
     near = timedelta(minutes=10)
@@ -234,7 +234,7 @@ def _sudden_advice(session: Session, alert: Alert, care: list[CareAction]) -> di
     logged = [c for c in care if c.action in EXPLAINING and started - timedelta(minutes=45) <= c.at <= detected + timedelta(minutes=45)]
     direction = "up" if (alert.peak_value or 0) > (alert.value_at_start or 0) else "down"
     found = sudden_suggestion(metric, direction, f"{alert.message.partition('. ')[0].rstrip('.')}.", others,
-                              min(logged, key=lambda c: abs(c.at - started), default=None))
+                              min(logged, key=lambda c: abs(c.at - started), default=None), cause_of(session, alert, now))
     return {"metric": metric, "cause": found.cause, "evidence": found.evidence, "check": found.check}
 
 
@@ -243,9 +243,11 @@ def explain_incident(session: Session, tank: Tank, alert: Alert) -> list[dict]:
     metric = water_metric(alert.alert_type)
     if metric not in METRICS:
         return []
-    if alert.alert_type.startswith(SUDDEN):
-        begin = utc(alert.started_at)
-        return [_sudden_advice(session, alert, recent_care(session, tank, begin - timedelta(hours=1), begin + timedelta(hours=2)))]
+    change = alert if alert.alert_type.startswith(SUDDEN) else None if alert.alert_type.startswith(EARLY) else related_change(session, alert)
+    if change is not None:
+        begin = utc(change.started_at)
+        return [_sudden_advice(session, change, recent_care(session, tank, begin - timedelta(hours=1), begin + timedelta(hours=2)),
+                               datetime.now(timezone.utc))]
     until = utc(alert.detected_at or alert.started_at)
     analysis = analyze_device(session, tank.device_id, until)
     care = recent_care(session, tank, until - HISTORY - timedelta(hours=1), until)

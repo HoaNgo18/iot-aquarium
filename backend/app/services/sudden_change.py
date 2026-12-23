@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.domain.advice import NAMES, amount, duration
 from app.domain.alert_rules import AlertDecision
+from app.domain.cause import Verdict, decide, observe
 from app.domain.sudden_change import DEFAULT_SUDDEN, SPAN_S, Change, detect, is_settled, level_now
 from app.domain.water_analysis import METRICS
 from app.models import Alert, CareLog, Tank, Telemetry
@@ -19,6 +20,7 @@ SUDDEN = "sudden_"
 EXPLAINED_FOR = timedelta(hours=1)  # The owner just logged a water change: a jump is expected.
 RETURNS_WITHIN = timedelta(hours=6)
 ETA_MAX_S = 3600
+LOOK_AFTER = timedelta(minutes=30)  # Later readings say little about what caused the change.
 
 
 def limits_of(session: Session, device_id: str, metric: str) -> tuple[float | None, float | None]:
@@ -42,10 +44,10 @@ def sudden_text(metric: str, change: Change, low: float | None, high: float | No
     return f"{text} Chưa tới ngưỡng {amount(metric, limit)}."
 
 
-def _series(session: Session, device_id: str, at: datetime) -> dict[str, list[tuple[float, float]]]:
+def _series(session: Session, device_id: str, since: datetime, at: datetime, keep_missing: bool = False) -> dict[str, list]:
     rows = session.execute(select(
         Telemetry.measured_at, Telemetry.temperature_c, Telemetry.ph, Telemetry.turbidity_mv, Telemetry.turbidity_reference_mv)
-        .where(Telemetry.device_id == device_id, Telemetry.measured_at >= at - timedelta(seconds=SPAN_S),
+        .where(Telemetry.device_id == device_id, Telemetry.measured_at >= since,
                Telemetry.measured_at <= at).order_by(Telemetry.measured_at, Telemetry.id)).all()
     # One reference for all rows, so saving a new clear-water mark is not seen as a jump.
     reference = next((r.turbidity_reference_mv for r in reversed(rows) if r.turbidity_reference_mv), None)
@@ -54,7 +56,7 @@ def _series(session: Session, device_id: str, at: datetime) -> dict[str, list[tu
         t = utc(row.measured_at).timestamp()
         clarity = 100 * row.turbidity_mv / reference if reference and row.turbidity_mv is not None else None
         for metric, value in zip(METRICS, (row.temperature_c, row.ph, clarity)):
-            if value is not None:
+            if value is not None or keep_missing:
                 series[metric].append((t, value))
     return series
 
@@ -65,7 +67,7 @@ def watch_sudden_changes(session: Session, device_id: str, at: datetime) -> None
         return
     at, t = utc(at), utc(at).timestamp()
     explained = None
-    for metric, points in _series(session, device_id, at).items():
+    for metric, points in _series(session, device_id, at - timedelta(seconds=SPAN_S), at).items():
         alert_type = SUDDEN + metric
         current = get_active_alert(session, device_id, alert_type)
         if get_active_alert(session, device_id, metric) is not None:  # The threshold alert takes over.
@@ -105,6 +107,27 @@ def watch_sudden_changes(session: Session, device_id: str, at: datetime) -> None
         session.flush()
         alert = get_active_alert(session, device_id, alert_type)
         alert.value_at_start, alert.peak_value = change.before, change.after
+
+
+def cause_of(session: Session, alert: Alert, now: datetime) -> Verdict:
+    """Water or probe? Asked again whenever it is shown, because the next minutes tell more."""
+    metric, began = alert.alert_type.removeprefix(SUDDEN), utc(alert.started_at)
+    limits = (now, alert.ended_at, utc(alert.detected_at or alert.started_at) + LOOK_AFTER)
+    until = min(utc(value) for value in limits if value is not None)
+    series = _series(session, alert.device_id, began - timedelta(minutes=10), until, keep_missing=True)
+    # A metric this board never sends says nothing about a loose wire.
+    series = {m: points for m, points in series.items() if m == metric or any(v is not None for _, v in points)}
+    latest = max((points[-1][0] for points in series.values() if points), default=until.timestamp())
+    return decide(metric, observe(metric, series, DEFAULT_SUDDEN.change, began.timestamp(), latest))
+
+
+def related_change(session: Session, alert: Alert) -> Alert | None:
+    """The fast change that led to this limit alert, if there was one."""
+    metric = {"turbidity": "clarity"}.get(alert.alert_type, alert.alert_type)
+    started = utc(alert.started_at)
+    return session.scalar(select(Alert).where(
+        Alert.device_id == alert.device_id, Alert.alert_type == SUDDEN + metric, Alert.started_at <= utc(alert.detected_at or started),
+        Alert.ended_at >= started - timedelta(minutes=10)).order_by(Alert.started_at.desc()).limit(1))
 
 
 def close_silent(session: Session, device_id: str, metrics: list[str], now: datetime) -> bool:
