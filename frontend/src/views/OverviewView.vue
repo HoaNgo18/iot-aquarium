@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
       <a href="#/guide">Xem hướng dẫn</a>
     </div>
     <template v-else-if="shown">
-      <section class="tuner" :class="{compact:tanks.length <= 2}" aria-label="24 giờ qua">
+      <section class="tuner" aria-label="24 giờ qua">
         <div ref="list" class="tanks" role="group" aria-label="Các bể">
           <a v-for="(row,i) in tanks" :key="row.tank.id" :href="tankHref(row.tank.device_id, 'overview')"
             class="tank" :aria-current="shown.id === row.tank.id ? 'true' : undefined"
@@ -269,25 +269,6 @@ onBeforeUnmount(() => {
 @media(min-width:1181px) {
   .tanks .tank { flex:none; min-height:136px; padding:13px 14px; gap:3px }
   .tanks .glyph { width:44px; height:34px }
-  .tuner.compact {
-    grid-template-columns:minmax(0,1fr) 272px;
-    grid-template-rows:minmax(0,max-content) minmax(100px,1fr);
-    row-gap:14px;
-  }
-  .compact .tanks { grid-area:1/2 }
-  .compact :deep(.glass), .compact .waiting { grid-area:1/1/3/2 }
-  .compact :deep(.side) { grid-area:2/2; container-type:size; justify-content:center; flex-flow:row wrap; align-content:center }
-  .compact :deep(.knob) { width:clamp(96px,calc(100cqh - 118px),180px) }
-  .compact :deep(.side p) { width:100% }
-  .compact :deep(.side .key) { margin-top:0 }
-  @container (height < 260px) {
-    .compact :deep(.side p) { display:none }
-    .compact :deep(.knob) { width:min(164px,calc(100cqh - 68px)) }
-  }
-  @container (height < 160px) {
-    .compact :deep(.knob) { width:90px; flex:none }
-    .compact :deep(.side .key) { flex:1 }
-  }
 }
 @media(min-width:1181px) and (max-height:759px) {
   .tanks .tank { min-height:124px; padding:9px 12px }

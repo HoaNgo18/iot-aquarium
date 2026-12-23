@@ -3,12 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { renderSVG } from 'uqr'
 import { api, jsonBody } from '../app/api'
 import { telegramStep } from '../app/insights'
+import { showToast } from '../app/toast'
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 
 interface Status { enabled: boolean; linked: boolean; blocked: boolean; notify_forecast: boolean; notify_recovery: boolean }
 const status = ref<Status | null>(null), link = ref<{ url: string; expires_at: string } | null>(null)
-const busy = ref(false), error = ref(''), message = ref(''), removing = ref(false)
+const busy = ref(false), error = ref(''), removing = ref(false)
 const step = computed(() => telegramStep(status.value, !!link.value))
 const qr = computed(() => link.value ? `data:image/svg+xml,${encodeURIComponent(renderSVG(link.value.url, { border: 2 }))}` : '')
 let timer: ReturnType<typeof setInterval> | undefined
@@ -16,12 +17,12 @@ function stop() { clearInterval(timer); timer = undefined; link.value = null }
 async function refresh() {
   try {
     status.value = await api<Status>('/telegram')
-    if (link.value && status.value.linked && !status.value.blocked) { stop(); error.value = ''; message.value = 'Đã kết nối. Kiểm tra tin chào trong Telegram.' }
+    if (link.value && status.value.linked && !status.value.blocked) { stop(); error.value = ''; showToast('Đã kết nối Telegram', 'Kiểm tra tin chào trong Telegram.') }
   } catch (cause) { if (!status.value) error.value = (cause as Error).message }
   if (link.value && Date.parse(link.value.expires_at) < Date.now()) { stop(); error.value = 'Mã kết nối đã hết hạn. Bấm Kết nối Telegram để lấy mã mới.' }
 }
 async function run(work: () => Promise<unknown>) {
-  busy.value = true; error.value = message.value = ''
+  busy.value = true; error.value = ''
   try { await work() } catch (cause) { error.value = (cause as Error).message; await refresh() } finally { busy.value = false }
 }
 const connect = () => run(async () => {
@@ -31,9 +32,11 @@ const connect = () => run(async () => {
 const save = (change: Partial<Status>) => run(async () => {
   const next = { ...status.value!, ...change }
   status.value = await api<Status>('/telegram', { method: 'PUT', body: jsonBody({ notify_forecast: next.notify_forecast, notify_recovery: next.notify_recovery }) })
+  showToast('Đã lưu cài đặt Telegram', 'notify_forecast' in change
+    ? `${next.notify_forecast ? 'Sẽ' : 'Không'} báo sớm khi sắp chạm ngưỡng.` : `${next.notify_recovery ? 'Sẽ' : 'Không'} báo khi bể trở lại bình thường.`)
 })
-const test = () => run(async () => { await api('/telegram/test', { method: 'POST' }); message.value = 'Đã gửi. Kiểm tra Telegram của bạn.' })
-const unlink = () => run(async () => { await api('/telegram', { method: 'DELETE' }); removing.value = false; await refresh() })
+const test = () => run(async () => { await api('/telegram/test', { method: 'POST' }); showToast('Đã gửi tin thử', 'Kiểm tra Telegram của bạn.') })
+const unlink = () => run(async () => { await api('/telegram', { method: 'DELETE' }); removing.value = false; showToast('Đã ngắt kết nối Telegram'); await refresh() })
 onMounted(refresh); onBeforeUnmount(stop)
 </script>
 <template>
@@ -57,7 +60,7 @@ onMounted(refresh); onBeforeUnmount(stop)
         <p v-if="step === 'blocked'">Bạn đang chặn tin từ AquaSense trong Telegram. Kết nối lại để tiếp tục nhận tin.</p>
         <button type="button" class="shell-button is-primary" :disabled="busy" @click="connect"><AppIcon name="notifications" :size="18"/>Kết nối Telegram</button>
       </template>
-      <p v-if="error" role="alert" class="shell-error">{{ error }}</p><p v-if="message" role="status" class="shell-success">{{ message }}</p>
+      <p v-if="error" role="alert" class="shell-error">{{ error }}</p>
     </div>
     <ConfirmDialog :open="removing" title="Ngắt kết nối Telegram?" message="Bạn sẽ không nhận tin về bể qua Telegram nữa." :busy="busy" :error="error" @close="removing = false" @confirm="unlink"/>
   </section>

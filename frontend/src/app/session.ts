@@ -1,6 +1,7 @@
 import { computed, inject, reactive, type InjectionKey } from 'vue'
 import { api, ApiError, SESSION_EVENT } from './api'
 import { disablePush } from './push'
+import { clearToasts, showToast } from './toast'
 import { reminderGroup } from './reminders'
 import type { User, Tank, Reminder, TankAlert } from './types'
 import type { AlertRecord } from '../types/monitoring'
@@ -11,7 +12,7 @@ export function createSession() {
     tanks: [] as Tank[], reminders: [] as Reminder[], alerts: [] as TankAlert[],
     loadingTanks: false, loadingReminders: false, loadingAlerts: false,
     tanksError: '', remindersError: '', alertsError: '', loadedTanks: false, loadedReminders: false,
-    now: new Date(), notice: '',
+    now: new Date(),
     // Changing the password removes this browser's push subscription, so its settings must reload.
     passwordChanges: 0,
   })
@@ -20,20 +21,15 @@ export function createSession() {
   let refreshing: Promise<void> | null = null
   let tankFailures = 0, reminderFailures = 0
   let controller = new AbortController()
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined
-  function notify(message: string) {
-    state.notice = message; clearTimeout(noticeTimer)
-    noticeTimer = setTimeout(() => { state.notice = '' }, 6000)
-  }
   function clear() {
     dayHistory.clear()
     generation++; controller.abort(); controller = new AbortController(); refreshing = null
     state.user = null; state.tanks = []; state.reminders = []; state.alerts = []
-    state.tanksError = state.remindersError = state.alertsError = state.notice = ''
+    state.tanksError = state.remindersError = state.alertsError = ''
     state.loadingTanks = state.loadingReminders = state.loadingAlerts = false
     state.loadedTanks = state.loadedReminders = false
     tankFailures = reminderFailures = 0
-    clearTimeout(noticeTimer)
+    clearToasts()
   }
   // A single lost request is normal on Wi-Fi: keep showing the last data and only report it when it lasts.
   const failed = (count: number, loaded: boolean, force: boolean) => force || !loaded || count >= 3
@@ -109,7 +105,7 @@ export function createSession() {
   const visible = () => { state.now = new Date(); if (!document.hidden) void refresh() }
   window.addEventListener(SESSION_EVENT, expire)
   document.addEventListener('visibilitychange', visible)
-  return { state, dayHistory, dueReminders, notificationCount, initialize, authenticated, refresh, notify, logout,
+  return { state, dayHistory, dueReminders, notificationCount, initialize, authenticated, refresh, notify: showToast, logout,
     dispose() { clear(); clearInterval(tick); window.removeEventListener(SESSION_EVENT, expire); document.removeEventListener('visibilitychange', visible) } }
 }
 export type Session = ReturnType<typeof createSession>

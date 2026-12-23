@@ -74,14 +74,6 @@ export function mountSettingsDrawer(root, options) {
     clarity: ['clear_min_pct', 'cloudy_below_pct', 'clear_recovery_above_pct', 'cloudy_recovery_above_pct'],
     alerts: ['sensor_timeout_minutes', 'median_window', 'ema_seconds', 'alert_after_seconds'] };
   const status = $('#settings-status');
-  let popupTimer;
-  function clearPopup() {
-    clearTimeout(popupTimer);
-    if (status.classList.contains('saved')) {
-      status.classList.remove('saved');
-      status.textContent = '';
-    }
-  }
   function limitsChanged() {
     return [...tabFields.temperature, ...tabFields.ph, ...tabFields.clarity]
       .some(key => draft[key] !== document.values[key]);
@@ -203,7 +195,7 @@ export function mountSettingsDrawer(root, options) {
     startedOutside = false;
   });
   listen(drawer, 'cancel', event => { if (busy || options.getCurrent().baselineSaving) event.preventDefault(); });
-  listen(drawer, 'close', () => { clearPopup(); root.ownerDocument.body.classList.remove('settings-open'); options.onPreview(null); });
+  listen(drawer, 'close', () => { root.ownerDocument.body.classList.remove('settings-open'); options.onPreview(null); });
   listen(form, 'keydown', event => {
     const tab = event.target.closest('[data-settings-tab]');
     if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -212,7 +204,6 @@ export function mountSettingsDrawer(root, options) {
   });
   for (const tab of form.querySelectorAll('[data-settings-tab]')) listen(tab, 'click', () => selectTab(tab.dataset.settingsTab));
   listen(form, 'input', event => {
-    clearPopup();
     const control = event.target;
     if (!control.name || !draft || busy) return;
     const key = control.name;
@@ -236,7 +227,7 @@ export function mountSettingsDrawer(root, options) {
     const source = TEMPERATURE_PRESETS[draft.temperature_preset]?.source; $('#preset-source').hidden = !source; if (source) $('#preset-source').href = source;
     render();
   });
-  listen($('#settings-defaults'), 'click', () => { clearPopup(); draft = { ...document.defaults }; updateInputs(); $('#settings-status').textContent = 'Đã đưa về mặc định. Bấm Lưu để áp dụng.'; render(); });
+  listen($('#settings-defaults'), 'click', () => { draft = { ...document.defaults }; updateInputs(); $('#settings-status').textContent = 'Đã đưa về mặc định. Bấm Lưu để áp dụng.'; render(); });
   listen($('#settings-cancel'), 'click', async () => {
     const id = deviceId;
     draft = { ...document.values }; updateInputs(); setBusy(true);
@@ -246,20 +237,17 @@ export function mountSettingsDrawer(root, options) {
   });
   listen(form, 'submit', async event => {
     event.preventDefault(); if (busy || !dirty() || Object.keys(validateSettings(draft)).length) return;
-    clearPopup();
-    const id = deviceId, thresholdsChanged = limitsChanged();
+    const id = deviceId, before = document.values;
     setBusy(true); status.textContent = 'Đang lưu…';
     try {
       const saved = await options.request(id, '/settings', { method: 'PUT', body: JSON.stringify({ revision: document.revision, values: draft }) });
       if (lifetime.signal.aborted || id !== deviceId) return;
       document = saved; draft = { ...saved.values }; updateInputs();
-      status.classList.add('saved');
-      status.textContent = thresholdsChanged ? 'Đã lưu ngưỡng cảnh báo thành công.' : 'Đã lưu cài đặt thành công.';
-      popupTimer = setTimeout(clearPopup, 3500);
-      options.onSaved(saved);
+      status.textContent = '';
+      options.onSaved(saved, before);
       void loadHistory();
     } catch (error) {
-      if (!lifetime.signal.aborted) { clearPopup(); status.textContent = error.message; }
+      if (!lifetime.signal.aborted) status.textContent = error.message;
     } finally {
       if (!lifetime.signal.aborted) setBusy(false);
     }
@@ -268,6 +256,5 @@ export function mountSettingsDrawer(root, options) {
   listen($('#settings-history-retry'), 'click', loadHistory);
   listen(root.ownerDocument.defaultView, 'resize', render);
   return { accept, dirty, openClarity: () => open('clarity'), refreshHistory: () => drawer.open ? loadHistory() : Promise.resolve(),
-    setBaselineStatus: message => { clearPopup(); $('#settings-status').textContent = message; },
-    dispose() { clearPopup(); lifetime.abort(); loadGeneration++; requestGeneration++; drawer.remove(); root.ownerDocument.body.classList.remove('settings-open'); } };
+    dispose() { lifetime.abort(); loadGeneration++; requestGeneration++; drawer.remove(); root.ownerDocument.body.classList.remove('settings-open'); } };
 }

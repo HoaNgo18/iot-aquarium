@@ -29,14 +29,14 @@ async function save() {
     const body = { name: form.name.trim(), volume_l: volume, species: form.species.trim() || null,
       ...(!editing.value ? { device_id: form.device_id.trim(), pairing_code: form.pairing_code.trim().toUpperCase() } : {}) }
     await api<Tank>(editing.value ? `/tanks/${editing.value.id}` : '/tanks', { method: editing.value ? 'PATCH' : 'POST', body: jsonBody(body) })
-    formOpen.value = false; session.notify(editing.value ? 'Đã cập nhật bể.' : 'Đã thêm bể. Có thể bắt đầu theo dõi.'); await session.refresh(true)
+    formOpen.value = false; session.notify(editing.value ? 'Đã lưu thông tin bể' : 'Đã thêm bể', editing.value ? `${body.name}.` : `${body.name} đã sẵn sàng để theo dõi.`); await session.refresh(true)
   } catch (cause) { error.value = (cause as Error).message }
   finally { busy.value = false }
 }
 async function remove() {
   if (!deleting.value) return
   busy.value = true; deleteError.value = ''
-  try { await api<void>(`/tanks/${deleting.value.id}`, { method: 'DELETE' }); deleting.value = null; session.notify('Đã xoá bể.'); await session.refresh(true) }
+  try { await api<void>(`/tanks/${deleting.value.id}`, { method: 'DELETE' }); session.notify('Đã xoá bể', `${deleting.value.name}.`); deleting.value = null; await session.refresh(true) }
   catch (cause) { deleteError.value = (cause as Error).message }
   finally { busy.value = false }
 }

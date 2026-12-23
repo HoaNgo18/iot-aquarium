@@ -70,14 +70,14 @@ async function save() {
   busy.value = true
   try {
     await api<Reminder>(editing.value ? `/reminders/${editing.value.id}` : '/reminders', { method: editing.value ? 'PATCH' : 'POST', body: jsonBody({ title: form.title.trim(), note: form.note.trim() || null, tank_id: form.tank_id ? Number(form.tank_id) : null, repeat: form.repeat, due_date: form.due_date }) })
-    formOpen.value = false; session.notify(editing.value ? 'Đã cập nhật nhắc việc.' : 'Đã thêm nhắc việc.'); await session.refresh(true)
+    formOpen.value = false; session.notify(editing.value ? 'Đã lưu nhắc việc' : 'Đã thêm nhắc việc', `${form.title.trim()}, ngày ${formatDate(form.due_date, true)}.`); await session.refresh(true)
   } catch (cause) { error.value = (cause as Error).message }
   finally { busy.value = false }
 }
 async function remove() {
   if (!deleting.value) return
   busy.value = true; deleteError.value = ''
-  try { await api<void>(`/reminders/${deleting.value.id}`, { method: 'DELETE' }); deleting.value = null; session.notify('Đã xoá nhắc việc.'); await session.refresh(true) }
+  try { await api<void>(`/reminders/${deleting.value.id}`, { method: 'DELETE' }); session.notify('Đã xoá nhắc việc', `${deleting.value.title}.`); deleting.value = null; await session.refresh(true) }
   catch (cause) { deleteError.value = (cause as Error).message }
   finally { busy.value = false }
 }

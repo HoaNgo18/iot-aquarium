@@ -14,7 +14,7 @@ const displayName = ref(''), passwords = reactive({ current: '', next: '', confi
 
 function show(action: AccountAction) {
   if (action === 'avatar') { picker.value?.click(); return }
-  if (action === 'logout') { void session.logout().catch(cause => session.notify((cause as Error).message)); return }
+  if (action === 'logout') { void session.logout().catch(cause => session.notify('Chưa đăng xuất được', (cause as Error).message, 'error')); return }
   error.value = ''; displayName.value = state.user?.display_name ?? ''
   Object.assign(passwords, { current: '', next: '', confirm: '' })
   opened.value = action
@@ -23,7 +23,7 @@ defineExpose({ show })
 async function run(work: () => Promise<void>) {
   busy.value = true; error.value = ''
   try { await work() }
-  catch (cause) { error.value = (cause as Error).message; if (!opened.value) session.notify(error.value) }
+  catch (cause) { error.value = (cause as Error).message; if (!opened.value) session.notify('Chưa đổi được ảnh', error.value, 'error') }
   finally { busy.value = false }
 }
 function picked() {
@@ -31,15 +31,15 @@ function picked() {
   if (picker.value) picker.value.value = '' // The same file can be chosen again.
   if (file) void run(async () => {
     state.user = await api<User>('/auth/avatar', { method: 'PUT', body: jsonBody({ image: await squareJpeg(file) }) })
-    session.notify('Đã thay ảnh đại diện.')
+    session.notify('Đã đổi ảnh đại diện')
   })
 }
-const removeAvatar = () => run(async () => { state.user = await api<User>('/auth/avatar', { method: 'DELETE' }) })
+const removeAvatar = () => run(async () => { state.user = await api<User>('/auth/avatar', { method: 'DELETE' }); session.notify('Đã xoá ảnh đại diện') })
 function saveProfile() {
   if (!displayName.value.trim()) { error.value = 'Tên hiển thị không được trống.'; return }
   void run(async () => {
     state.user = await api<User>('/auth/me', { method: 'PATCH', body: jsonBody({ display_name: displayName.value.trim() }) })
-    opened.value = null; session.notify('Đã lưu hồ sơ.')
+    opened.value = null; session.notify('Đã lưu hồ sơ', `Tên hiển thị: ${state.user.display_name}.`)
   })
 }
 function savePassword() {
@@ -49,7 +49,7 @@ function savePassword() {
   void run(async () => {
     await api<User>('/auth/password', { method: 'POST', body: jsonBody({ current_password: passwords.current, new_password: passwords.next }) })
     state.passwordChanges++; opened.value = null
-    session.notify('Đã đổi mật khẩu và đăng xuất các thiết bị khác. Hãy bật lại thông báo nếu cần.')
+    session.notify('Đã đổi mật khẩu', 'Các thiết bị khác đã đăng xuất. Hãy bật lại thông báo trình duyệt nếu cần.')
   })
 }
 </script>

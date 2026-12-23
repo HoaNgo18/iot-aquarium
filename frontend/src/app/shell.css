@@ -70,7 +70,7 @@
   .shell-nav a { flex:1; flex-direction:column; justify-content:center; gap:3px; padding:0 2px; font-size:12px; border-radius:0; }
   .shell-nav .shell-icon { display:block; }
   .shell-nav a[aria-current]::after { top:-2px; bottom:auto; }
-  #app .shell-notices, #app .toast-region { bottom:calc(76px + env(safe-area-inset-bottom)); }
+  #app .shell-notices { bottom:calc(76px + env(safe-area-inset-bottom)); }
 }
 @media(max-width:360px) {
   .shell-brand { gap:4px; font-size:17px; }
@@ -102,7 +102,6 @@
 .shell-chip.is-offline { border-color:var(--line); }
 .shell-chip .shell-icon { margin-right:6px; }
 .shell-error { font-size:13px; color:var(--danger-text); line-height:1.6; margin:0; overflow-wrap:anywhere; }
-.shell-success { font-size:13px; color:var(--accent); margin:0; }
 .shell-error-box { padding:16px 20px; margin-bottom:20px; background:var(--danger-soft); border-radius:var(--radius-md); color:var(--danger-text); display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .shell-error-box p { margin:0; }
 .shell-error-box .shell-button { flex:none; white-space:nowrap; }

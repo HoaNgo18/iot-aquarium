@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { disablePush, enablePush, pushStatus, testPush, unsupportedReason, type PushStatus } from '../app/push'
+import { showToast } from '../app/toast'
 import AppIcon from './AppIcon.vue'
 
 const unsupported = unsupportedReason()
 const status = ref<PushStatus>()
 const working = ref(false), blocked = ref(false)
-const error = ref(''), message = ref('')
+const error = ref('')
 async function refresh() {
   if (unsupported || working.value || document.hidden) return
   error.value = ''
@@ -22,17 +23,19 @@ async function refresh() {
 async function run(action: 'on' | 'off' | 'test') {
   if (!status.value || working.value) return
   working.value = true
-  message.value = error.value = ''
+  error.value = ''
   try {
     if (action === 'on') {
       await enablePush(status.value.public_key)
       status.value.enabled = true
+      showToast('Đã bật thông báo', 'Tin về sự cố sẽ hiện trên trình duyệt này.')
     } else if (action === 'off') {
       await disablePush()
       status.value.enabled = false
+      showToast('Đã tắt thông báo', 'Trình duyệt này không nhận tin nữa.')
     } else {
       await testPush()
-      message.value = 'Đã gửi thử. Hãy kiểm tra thông báo trên thiết bị này.'
+      showToast('Đã gửi thông báo thử', 'Kiểm tra thông báo trên thiết bị này.')
     }
   } catch (cause) {
     working.value = false
@@ -65,7 +68,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', refresh))
       <p v-else-if="!error">Đang kiểm tra…</p>
       <button v-if="error && !status" class="shell-button" @click="refresh">Thử lại</button>
       <p v-if="error" role="alert" class="shell-error">{{ error }}</p>
-      <p v-if="message" role="status">{{ message }}</p>
     </div>
   </section>
 </template>

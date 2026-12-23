@@ -39,7 +39,7 @@ async function viewed() {
       method: 'POST', signal: controller.signal,
     })
     incident.value.acknowledged_at = result.acknowledged_at
-    session.notify('Đã xác nhận xem cảnh báo.')
+    session.notify('Đã đánh dấu là đã xem', `${title.value}.`)
     void load()
     void session.refresh(true)
   } catch (e) {

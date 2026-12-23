@@ -52,3 +52,22 @@ export function validateSettings(values) {
   if (!Number.isInteger(values.alert_after_seconds)) errors.alert_after_seconds = 'Nhập thời gian hợp lệ.';
   return errors;
 }
+
+const SAVED_GROUPS = [
+  { name: 'nhiệt độ', keys: ['temperature_min_c', 'temperature_max_c', 'temperature_preset'],
+    detail: (v, n) => `Cảnh báo khi ngoài khoảng ${n(v.temperature_min_c)} đến ${n(v.temperature_max_c)} °C.` },
+  { name: 'pH', keys: ['ph_min', 'ph_max'], detail: (v, n) => `Cảnh báo khi ngoài khoảng ${n(v.ph_min)} đến ${n(v.ph_max)}.` },
+  { name: 'độ trong', keys: ['clear_min_pct', 'cloudy_below_pct', 'clear_recovery_above_pct', 'cloudy_recovery_above_pct', 'auto_hysteresis'],
+    detail: (v, n) => `Hơi đục khi dưới ${n(v.clear_min_pct)}%, đục khi dưới ${n(v.cloudy_below_pct)}%.` },
+];
+/** What the success message says after saving, from the values that really changed. */
+export function savedMessage(before, after) {
+  const changed = SAVED_GROUPS.filter(group => group.keys.some(key => before[key] !== after[key]));
+  const inGroups = SAVED_GROUPS.flatMap(group => group.keys);
+  const others = Object.keys(after).some(key => !inGroups.includes(key) && before[key] !== after[key]);
+  const number = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+  if (changed.length === 1 && !others) return { title: `Đã lưu ngưỡng ${changed[0].name}`, detail: changed[0].detail(after, number) };
+  const names = changed.map(group => group.name);
+  if (names.length) return { title: 'Đã lưu cài đặt bể', detail: `Đã áp dụng ngưỡng ${names.join(', ')}${others ? ' và cách cảnh báo' : ''}.` };
+  return { title: 'Đã lưu cài đặt cảnh báo', detail: 'Áp dụng cho số đo mới.' };
+}

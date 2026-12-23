@@ -9,6 +9,7 @@ import AppHeader from './components/AppHeader.vue'
 import AppIcon from './components/AppIcon.vue'
 import AccountDialogs from './components/AccountDialogs.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import ToastRegion from './components/ToastRegion.vue'
 import AuthView from './views/AuthView.vue'
 import OverviewView from './views/OverviewView.vue'
 import TanksView from './views/TanksView.vue'
@@ -78,9 +79,9 @@ onBeforeUnmount(() => {
     <AccountDialogs ref="accountDialog" />
     <ConfirmDialog :open="!!leaving" title="Bỏ thay đổi chưa lưu?" message="Cài đặt của bể vừa sửa chưa được lưu. Rời trang thì các thay đổi này sẽ mất." confirm-label="Bỏ thay đổi" @close="leaving = ''" @confirm="leave"/>
   </div>
-  <div v-if="updateAvailable || (state.user && state.notice)" class="shell-notices">
-    <div v-if="state.user && state.notice" class="shell-notice" role="status">{{ state.notice }}</div>
-    <div v-if="updateAvailable" class="shell-notice shell-update">
+  <ToastRegion />
+  <div v-if="updateAvailable" class="shell-notices">
+    <div class="shell-notice shell-update">
       <span role="status">Đã có phiên bản mới</span>
       <button type="button" class="shell-button" @click="applyUpdate">Cập nhật</button>
     </div>

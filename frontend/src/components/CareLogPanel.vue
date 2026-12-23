@@ -3,6 +3,7 @@ import {ref,watch} from 'vue'
 import {api,jsonBody} from '../app/api'
 import {ACTIONS,incidentHref,type CareLog} from '../app/incidents'
 import {formatStamp} from '../app/format'
+import {showToast} from '../app/toast'
 import AppDialog from './AppDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 const props=defineProps<{tankId:number;deviceId:string;alertId?:number;quick?:boolean}>(),emit=defineEmits<{saved:[]}>()
@@ -36,12 +37,13 @@ async function save(quick = false) {
     })})
     open.value = false
     quickNote.value = quickError.value = ''
+    showToast('Đã ghi nhật ký', `${ACTIONS[quick ? quickAction.value : action.value]}, ${formatStamp(date.toISOString())}.`)
     await load()
     emit('saved')
   } catch(e) { message.value = (e as Error).message }
   finally { busy.value = false }
 }
-async function deleteLog(){if(!remove.value)return;busy.value=true;try{await api(`/tanks/${props.tankId}/care-logs/${remove.value.id}`,{method:'DELETE'});remove.value=null;await load();emit('saved')}catch(e){removeError.value=(e as Error).message}finally{busy.value=false}}
+async function deleteLog(){if(!remove.value)return;busy.value=true;try{await api(`/tanks/${props.tankId}/care-logs/${remove.value.id}`,{method:'DELETE'});remove.value=null;showToast('Đã xoá nhật ký');await load();emit('saved')}catch(e){removeError.value=(e as Error).message}finally{busy.value=false}}
 defineExpose({load})
 </script>
 <template>

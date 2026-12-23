@@ -5,6 +5,8 @@ import { meterScale, chartTimeline, clarityScale, labelledPoints, niceScale, tim
 import { lastKnownReading, readingState, phReading, metricCardStatus, METRIC_CARD_STATUSES } from './reading-state.js';
 import { alertSections } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
+import { savedMessage } from './settings-domain.js';
+import { showToast } from '../app/toast';
 
 export function mountDashboard(root, deviceId, realtimeLabel, getAdvice, onSettingsSaved) {
 const lifetime = new AbortController();
@@ -382,10 +384,6 @@ function renderAlerts() {
   if (html !== alertsHtml) { alertsHtml = html; content.innerHTML = html; }
 }
 
-function showToast(title, message, type = 'success') {
-  const toast = document.createElement('div'); toast.className = `toast ${type === 'error' ? 'toast--error' : ''}`; toast.setAttribute('role', 'status'); toast.innerHTML = `<span class="toast__icon">${type === 'error' ? '!' : '✓'}</span><div><strong>${title}</strong><small>${message}</small></div>`; $('#toast-region').append(toast); setTimeout(() => toast.remove(), 4000);
-}
-
 function renderAll() { updateHeader(); updateKpis(); updateChart(); renderAlerts(); }
 
 let refreshController, failures = 0, metricChosen = false;
@@ -442,8 +440,7 @@ listen($('#clarity-save'), 'click', async () => {
   try {
     await request(id, '/clarity/baselines', { method: 'POST', body: JSON.stringify({ water_changed: true }) });
     $('#clarity-confirm').close();
-    settingsDrawer.setBaselineStatus('Đã lưu mốc nước sạch. Áp dụng cho các mẫu mới.');
-    showToast('Đã lưu mốc nước sạch', 'Áp dụng cho các mẫu mới; lịch sử cũ giữ nguyên.');
+    showToast('Đã lưu mốc nước sạch', 'Áp dụng cho số đo mới, số đo cũ giữ nguyên.');
     await refreshData();
     await settingsDrawer.refreshHistory();
   } catch (error) {
@@ -499,7 +496,7 @@ listen($('#export-csv-form'), 'submit', async event => {
     if (result.rows === 0) { $('#export-csv-error').textContent = 'Không có mẫu nào trong khoảng đã chọn.'; return; }
     saveBlob(result.blob, result.filename);
     exportDialog.close();
-    showToast('Đã xuất CSV', `${result.rows ?? ''} mẫu · ${escapeHtml(result.filename)}`);
+    showToast('Đã xuất CSV', `${result.rows ?? ''} mẫu · ${result.filename}`);
   } catch (error) {
     if (lifetime.signal.aborted) return;
     $('#export-csv-error').textContent = error.name === 'TimeoutError' ? 'Quá thời gian chờ máy chủ. Thử khoảng ngắn hơn.' : error.message;
@@ -509,8 +506,8 @@ listen($('#export-csv-form'), 'submit', async event => {
 listen(root, 'click', async event => {
   const button = event.target.closest('[data-ack]'); if (!button) return;
   const deviceId = state.deviceId; button.disabled = true;
-  try { await request(deviceId, `/alerts/${button.dataset.ack}/acknowledge`, { method: 'POST' }); if (deviceId === state.deviceId) await refreshData(); }
-  catch (error) { showToast('Chưa đánh dấu được', escapeHtml(error.message), 'error'); button.disabled = false; }
+  try { await request(deviceId, `/alerts/${button.dataset.ack}/acknowledge`, { method: 'POST' }); showToast('Đã đánh dấu là đã xem', 'Cảnh báo vẫn mở đến khi bể trở lại bình thường.'); if (deviceId === state.deviceId) await refreshData(); }
+  catch (error) { showToast('Chưa đánh dấu được', error.message, 'error'); button.disabled = false; }
 });
 listen(window, 'beforeunload', (event) => { if (!settingsDrawer.dirty()) return; event.preventDefault(); event.returnValue = ''; });
 listen(window, 'resize', () => { updateKpis(); chart.draw(); });
@@ -524,7 +521,9 @@ const settingsDrawer = mountSettingsDrawer(root, {
     canSetBaseline: !state.baselineSaving && profileForDevice().online && state.latest && Date.now() - state.latest.time < 60000 && Number.isFinite(state.latest.turbidityVoltage) }),
   onPreview: values => { state.previewConfig = values; updateChart(); updateKpis(); },
   onBusy: busy => { state.saving = busy; },
-  onSaved: saved => {
+  onSaved: (saved, before) => {
+    const { title, detail } = savedMessage(before, saved.values);
+    showToast(title, detail);
     // A snapshot started before the PUT may still contain the old limits.
     refreshController?.abort();
     state.settings = saved;
