@@ -3,7 +3,7 @@ import {ref,computed,watch,onBeforeUnmount} from 'vue'
 import {api} from '../app/api'
 import {useSession} from '../app/session'
 import {useRealtime} from '../composables/useRealtime'
-import {ACTIONS,incidentStatus,incidentWindow,isEarly,isUnusual,duration,type Incident} from '../app/incidents'
+import {incidentStatus,incidentWindow,isEarly,isUnusual,duration,type Incident} from '../app/incidents'
 import {formatStamp,numberText} from '../app/format'
 import {tankHref} from '../app/route'
 import {describeTank} from '../app/overview'
@@ -29,7 +29,25 @@ async function load(){if(loading){dirty=true;return}loading=true
  const q=new URLSearchParams({from:window.value.from,to:window.value.to});const results=await Promise.allSettled([api<Record<string,any>[]>(`/devices/${encodeURIComponent(props.deviceId)}/telemetry/range?${q}`,{signal:controller.signal}),api<Record<string,any>>(`/devices/${encodeURIComponent(props.deviceId)}/settings`,{signal:controller.signal})]);if(results[0].status==='fulfilled'){rows.value=results[0].value;chartError.value=''}else chartError.value='Chưa tải được số đo quanh sự cố.';if(results[1].status==='fulfilled')thresholds.value=results[1].value.values
  }catch(e){if(!controller.signal.aborted)error.value=(e as Error).message}finally{loading=false;if(dirty&&!controller.signal.aborted){dirty=false;void load()}}}
 useRealtime(device,load);void load();onBeforeUnmount(()=>controller.abort())
-async function viewed(){busy.value=true;try{await api(`/devices/${encodeURIComponent(props.deviceId)}/alerts/${props.alertId}/acknowledge`,{method:'POST'});await load();await session.refresh(true)}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
+const viewError = ref('')
+async function viewed() {
+  if (busy.value || !incident.value || incident.value.acknowledged_at) return
+  busy.value = true
+  viewError.value = ''
+  try {
+    const result = await api<AlertRecord>(`/devices/${encodeURIComponent(props.deviceId)}/alerts/${props.alertId}/acknowledge`, {
+      method: 'POST', signal: controller.signal,
+    })
+    incident.value.acknowledged_at = result.acknowledged_at
+    session.notify('Đã xác nhận xem cảnh báo.')
+    void load()
+    void session.refresh(true)
+  } catch (e) {
+    if (!controller.signal.aborted) viewError.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
 async function saved(){await load();await session.refresh(true)}
 const early=computed(()=>isEarly(incident.value?.alert_type)),unusual=computed(()=>isUnusual(incident.value?.alert_type))
 const open=computed(()=>!incident.value?.ended_at),water=computed(()=>incident.value?.category==='water')
@@ -38,38 +56,120 @@ const unknown=computed(()=>open.value&&incident.value?.category!=='connectivity'
 const title=computed(()=>incident.value?describeAlert(incident.value as unknown as AlertRecord).title:'')
 const explanation=computed(()=>{const a=incident.value;return !a?'':a.category==='sensor'?'Một đầu dò không gửi được số đo. Đây không phải dấu hiệu nước có vấn đề.':a.category==='connectivity'?'Không nhận được số đo mới nên chưa biết tình trạng nước trong thời gian này.':early.value?a.message:''})
 const nextStep=computed(()=>({sensor:'Cắm chặt lại dây và lau nhẹ đầu dò.',connectivity:'Kiểm tra nguồn điện và Wi-Fi của thiết bị.'})[incident.value?.category??'']??(incident.value?.metric==='temperature_c'?'Kiểm tra máy sưởi và nhiệt độ phòng.':incident.value?.metric==='ph'?'Kiểm tra nguồn nước mới thay và bộ lọc.':'Kiểm tra lượng thức ăn, bộ lọc và lần thay nước gần nhất.'))
-/** Only facts that exist. An open incident has no "recovered after" yet, so it is not listed as a dash. */
-const facts=computed(()=>{const a=incident.value,list:{label:string;value:string;main?:boolean}[]=[];if(!a)return list
- const {unit,decimals}=FIELD_UNITS[a.metric??'']??{unit:'',decimals:1},text=(v:number,d=decimals)=>`${numberText(v,d)}${unit}`,short=(v:number)=>numberText(v,v%1?1:0),{threshold_low:low,threshold_high:high}=a
- const now=open.value&&tank.value&&describeTank(tank.value,+session.state.now).current?(tank.value.latest as Record<string,any>|null)?.[a.metric??'']:null
- if(water.value){
-  if(Number.isFinite(now))list.push({label:'Hiện tại',value:text(now),main:true})
-  if(low!=null||high!=null)list.push({label:unusual.value?'Mức thường lệ':'Khoảng an toàn',value:low==null?`Đến ${short(high!)}${unit}`:high==null?`Từ ${short(low)}${unit}`:`${short(low)}–${short(high)}${unit}`,main:true})
-  if(a.value_at_start!=null)list.splice(list[0]?.label==='Hiện tại'?2:0,0,{label:'Lúc bắt đầu',value:text(a.value_at_start),main:!Number.isFinite(now)})
-  if(a.peak_value!=null&&a.peak_value!==a.value_at_start&&(!early.value||unusual.value))list.push({label:unusual.value?'Lệch nhất':'Xa ngưỡng nhất',value:text(a.peak_value)})
- }
- if(!unknown.value)list.push({label:open.value?'Đã kéo dài':'Kéo dài',value:duration(open.value?(+session.state.now-Date.parse(a.started_at))/1000:a.seconds_to_recovery)})
- return list.filter(item=>item.value!=='—')})
-const timeline=computed(()=>{const a=incident.value;if(!a)return []
- const first=early.value&&!unusual.value?'Báo sớm':a.category==='water'?(unusual.value?'Bắt đầu khác thường lệ':'Ra khỏi khoảng an toàn'):a.category==='sensor'?'Đầu dò ngừng gửi số đo':'Mất kết nối'
- // The alert usually comes within seconds; it gets its own line only when it came later.
- const late=Date.parse(a.detected_at)-Date.parse(a.started_at)>=60000&&first!=='Báo sớm'
- return [{label:first,time:first==='Báo sớm'?a.detected_at:a.started_at},{label:'Hệ thống báo',time:late?a.detected_at:null},{label:'Đã xem',time:a.acknowledged_at},...a.care_logs.map(l=>({label:ACTIONS[l.action],time:l.performed_at})),{label:early.value?'Đã kết thúc':'Đã phục hồi',time:a.ended_at}].filter(m=>m.time).sort((a,b)=>Date.parse(a.time!)-Date.parse(b.time!))})
-const sinceStart=(time:string)=>{const seconds=(Date.parse(time)-Date.parse(timeline.value[0].time!))/1000;return seconds>=60?duration(seconds):''}
+const facts = computed(() => {
+  const a = incident.value
+  const list: { label: string; value: string }[] = []
+  if (!a) return list
+  const { unit, decimals } = FIELD_UNITS[a.metric ?? ''] ?? { unit: '', decimals: 1 }
+  const text = (value: number) => numberText(value, decimals) + unit
+  const short = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })
+  const { threshold_low: low, threshold_high: high } = a
+  if (water.value) {
+    const now = open.value && tank.value && describeTank(tank.value, +session.state.now).current
+      ? (tank.value.latest as Record<string, number> | null)?.[a.metric ?? ''] : null
+    if (now != null && Number.isFinite(now)) list.push({ label: 'Hiện tại', value: text(now) })
+    if (a.value_at_start != null) list.push({ label: 'Lúc bắt đầu', value: text(a.value_at_start) })
+    if (low != null || high != null) {
+      const range = low == null ? 'Đến ' + short(high!) : high == null ? 'Từ ' + short(low) : short(low) + '–' + short(high)
+      list.push({ label: unusual.value ? 'Mức thường lệ' : 'Khoảng an toàn', value: range + unit })
+    }
+    if (a.peak_value != null && a.peak_value !== a.value_at_start && (!early.value || unusual.value)) {
+      list.push({ label: unusual.value ? 'Lệch nhất' : 'Xa ngưỡng nhất', value: text(a.peak_value) })
+    }
+  }
+  list.push({ label: 'Thời điểm bắt đầu', value: formatStamp(a.started_at) })
+  if (a.ended_at) list.push({ label: 'Kết thúc', value: formatStamp(a.ended_at) })
+  const elapsed = open.value ? (+session.state.now - Date.parse(a.started_at)) / 1000 : a.seconds_to_recovery
+  if (!unknown.value && elapsed != null) list.push({ label: open.value ? 'Đã kéo dài' : 'Kéo dài', value: duration(elapsed) })
+  return list
+})
 </script>
-<template><section class="shell-page incident-page"><p v-if="error" role="alert" class="shell-error">{{ error }}<button class="shell-button" @click="load">Thử lại</button></p><p v-if="!incident&&!error" role="status">Đang tải sự cố…</p><div v-if="incident" class="incident-scroll">
-<div class="incident-board"><div class="incident-column">
- <section class="incident-summary" :data-source="incident.category">
-  <header><div><h2>{{ title }}</h2><p>{{ tank?.name }}</p></div><span class="shell-chip" :class="unknown?'is-offline':open?'is-alert':''"><AppIcon v-if="open" :name="unknown?'offline':'alert'" :size="14"/>{{ unknown?'Chưa rõ, thiết bị mất kết nối':status?.condition }}</span></header>
-  <p v-if="explanation">{{ explanation }}</p>
-  <dl class="incident-values"><div v-for="fact in facts" :key="fact.label" :class="{'is-main':fact.main}"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div></dl>
- </section>
- <section class="incident-summary incident-advice"><h2>Nên làm</h2><AdviceList v-if="advice.length" :items="advice"/><p v-else>{{ nextStep }}</p><p v-if="advice.length" class="shell-muted">Gợi ý dựa trên số đo và nhật ký chăm sóc. Hãy xem tận bể trước khi xử lý.</p><a :href="tankHref(deviceId)" class="shell-button">Mở bể <AppIcon name="arrow" :size="17"/></a></section>
-<ForecastPanel v-if="tank&&open" class="is-later" :tank-id="tank.id" :device-id="deviceId" :alert-id="alertId"/>
-<p v-if="chartError" role="alert" class="shell-error is-later">{{ chartError }}</p>
-<IncidentChart class="is-later" :incident="incident" :rows="rows" :from="window.from" :to="window.to" :thresholds="thresholds"/>
-</div><div class="incident-column">
-  <section class="incident-summary"><template v-if="incident.acknowledged_at"><h2>Đã xem</h2><p>Lúc {{ formatStamp(incident.acknowledged_at) }}</p></template><template v-else><h2>Chưa xem</h2><p>Báo cho hệ thống là bạn đã biết. Cảnh báo tự kết thúc khi mọi thứ trở lại bình thường.</p><button type="button" class="shell-button is-primary" :disabled="busy" @click="viewed"><AppIcon name="check" :size="18"/>Đánh dấu đã xem</button></template><p v-if="status?.action">{{ status.action }}</p></section>
-  <CareLogPanel v-if="tank" ref="care" :tank-id="tank.id" :device-id="deviceId" :alert-id="alertId" @saved="saved"/>
-<section class="incident-timeline is-later"><h2>Diễn biến</h2><ol><li v-for="(m,i) in timeline" :key="i"><strong>{{ m.label }}</strong><small>{{ formatStamp(m.time) }}<template v-if="i&&sinceStart(m.time!)"> · sau {{ sinceStart(m.time!) }}</template></small></li></ol><p v-if="incident.seconds_action_to_recovery!=null">{{ early?'Kết thúc':'Phục hồi' }} sau {{ duration(incident.seconds_action_to_recovery) }} kể từ việc xử lý đầu tiên.</p><p v-if="window.clipped" class="shell-muted">Sự cố kéo dài nên biểu đồ chỉ hiện 7 ngày cuối.</p></section></div></div>
-</div></section></template>
+<template>
+  <section class="shell-page incident-page incident-detail">
+    <p v-if="error" role="alert" class="shell-error">{{ error }} <button class="shell-button" @click="load">Thử lại</button></p>
+    <p v-if="!incident && !error" role="status">Đang tải sự cố…</p>
+    <div v-if="incident" class="incident-board">
+      <section class="incident-summary facts">
+        <header>
+          <div>
+            <h2>{{ title }}</h2>
+            <p>{{ tank?.name }}</p>
+          </div>
+          <span v-if="incident.acknowledged_at" class="seen">
+            <AppIcon name="check" :size="18"/>Đã xem lúc {{ formatStamp(incident.acknowledged_at) }}
+          </span>
+          <button v-else type="button" class="shell-button is-primary" :disabled="busy" @click="viewed">
+            <AppIcon name="check" :size="18"/>{{ busy ? 'Đang lưu…' : 'Đánh dấu đã xem' }}
+          </button>
+        </header>
+        <p v-if="viewError" class="shell-error" role="alert">{{ viewError }}</p>
+        <span class="shell-chip" :class="unknown ? 'is-offline' : open ? 'is-alert' : ''">
+          {{ unknown ? 'Chưa rõ, thiết bị mất kết nối' : status?.condition }}
+        </span>
+        <p v-if="explanation">{{ explanation }}</p>
+        <dl>
+          <div v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
+        </dl>
+      </section>
+
+      <div class="chart-area">
+        <p v-if="chartError" role="alert" class="shell-error">{{ chartError }} <button class="shell-button" @click="load">Thử lại</button></p>
+        <IncidentChart v-if="!chartError || rows.length" :incident="incident" :rows="rows" :from="window.from" :to="window.to" :thresholds="thresholds"/>
+        <p v-if="window.clipped" class="shell-muted">Biểu đồ chỉ hiện 7 ngày cuối của sự cố.</p>
+      </div>
+
+      <section class="incident-summary incident-advice">
+        <header>
+          <h2>Nên làm</h2>
+          <a :href="tankHref(deviceId)" class="shell-button">Mở bể <AppIcon name="arrow" :size="17"/></a>
+        </header>
+        <AdviceList v-if="advice.length" :items="advice"/>
+        <p v-else>{{ nextStep }}</p>
+        <p v-if="advice.length" class="shell-muted">Gợi ý dựa trên số đo và nhật ký chăm sóc. Hãy xem tận bể trước khi xử lý.</p>
+      </section>
+      <CareLogPanel v-if="tank" class="care-area" ref="care" :tank-id="tank.id" :device-id="deviceId" :alert-id="alertId" @saved="saved">
+        <p v-if="status?.action">{{ status.action }}</p>
+        <p v-if="incident.seconds_action_to_recovery != null">
+          {{ early ? 'Kết thúc' : 'Phục hồi' }} sau {{ duration(incident.seconds_action_to_recovery) }} kể từ việc xử lý đầu tiên.
+        </p>
+      </CareLogPanel>
+      <ForecastPanel v-if="tank && open" class="forecast" :tank-id="tank.id" :device-id="deviceId" :alert-id="alertId"/>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.shell-main > .incident-detail { padding-block:14px }
+.incident-board {
+  --pad:clamp(14px,1.4vw,22px);
+  display:grid; grid-template-columns:minmax(0,1.6fr) minmax(380px,1fr); gap:16px;
+}
+.incident-board > * { min-width:0 }
+.chart-area { grid-area:1 / 1; display:flex; flex-direction:column }
+.chart-area :deep(.incident-chart) { flex:1; display:flex; flex-direction:column; justify-content:center }
+.incident-board :deep(.incident-chart), .incident-summary, .care-area :deep(.care-log-panel) { padding:var(--pad) }
+.care-area { display:flex; flex-direction:column }
+.care-area :deep(.care-log-panel) { display:flex; flex:1; flex-direction:column }
+.forecast { grid-column:1 / -1 }
+.incident-summary header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px }
+.incident-board :deep(h2) { margin:0; font-size:16px; overflow-wrap:anywhere }
+.incident-board p { margin:8px 0 0; overflow-wrap:anywhere }
+.incident-summary p:not(.shell-error), dt { color:var(--text-secondary) }
+.facts, .facts dt, .facts dd { font-size:16px; line-height:1.4 }
+.facts header p { margin:2px 0 0 }
+.seen { display:flex; align-items:center; gap:6px; color:var(--ok); font-size:14px }
+.facts .shell-chip { margin-top:10px; white-space:normal }
+.facts dl { margin:12px 0 0 }
+.facts dl div { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px solid var(--border) }
+.facts dd { margin:0; font-weight:600; text-align:right; font-variant-numeric:tabular-nums }
+.incident-advice :deep(.advice) { margin-top:8px }
+@media(min-width:901px) and (max-height:810px) {
+  .incident-board { --pad:14px; gap:12px }
+  .facts dl div { padding:5px 0 }
+  .incident-advice :deep(.advice) { gap:6px; line-height:1.4 }
+}
+@media(max-width:900px) {
+  .incident-board { grid-template-columns:minmax(0,1fr); gap:12px }
+  .chart-area { grid-area:auto }
+}
+</style>

@@ -6,7 +6,7 @@ import { lastKnownReading, readingState, phReading, metricCardStatus, METRIC_CAR
 import { alertSections } from './alert-list.js';
 import { toLocalInput, presetRange, exportRange, downloadCsv, saveBlob } from './export-csv.js';
 
-export function mountDashboard(root, deviceId, realtimeLabel, getAdvice) {
+export function mountDashboard(root, deviceId, realtimeLabel, getAdvice, onSettingsSaved) {
 const lifetime = new AbortController();
 const request = (id, suffix, options = {}) => apiRequest(id, suffix, { ...options, signal: lifetime.signal });
 const listeners = [];
@@ -523,7 +523,18 @@ const settingsDrawer = mountSettingsDrawer(root, {
     canSetBaseline: !state.baselineSaving && profileForDevice().online && state.latest && Date.now() - state.latest.time < 60000 && Number.isFinite(state.latest.turbidityVoltage) }),
   onPreview: values => { state.previewConfig = values; updateChart(); updateKpis(); },
   onBusy: busy => { state.saving = busy; },
-  onSaved: async () => { await refreshData(); },
+  onSaved: saved => {
+    // A snapshot started before the PUT may still contain the old limits.
+    refreshController?.abort();
+    state.settings = saved;
+    const { tempMin, tempMax, phMin, phMax } = decodeThresholds(saved.values);
+    state.thresholdsByDevice[deviceId] = { ...state.thresholdsByDevice[deviceId], tempMin, tempMax, phMin, phMax };
+    state.clarityConfig = { ...state.clarityConfig, ...saved.values };
+    state.previewConfig = null;
+    updateChart();
+    updateKpis();
+    onSettingsSaved?.();
+  },
   onBaseline: openBaselineConfirmation,
 });
 listen($('[data-calibrate-clarity]'), 'click', () => settingsDrawer.openClarity());

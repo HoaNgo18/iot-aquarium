@@ -2,12 +2,14 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import template from '../dashboard/template.html?raw'
 import { mountDashboard } from '../dashboard/dashboard.js'
+import { useSession } from '../app/session'
 import { api } from '../app/api'
 import type { Advice } from '../app/insights'
 import { setUnsaved } from '../app/leave'
 import { useRealtime } from '../composables/useRealtime'
 
 const props = defineProps<{ deviceId: string; tankId: number }>()
+const session = useSession()
 const root = ref<HTMLElement | null>(null)
 const deviceId = ref(props.deviceId)
 let dashboard: ReturnType<typeof mountDashboard> | undefined
@@ -17,7 +19,7 @@ onMounted(() => {
   dashboard = mountDashboard(root.value!, props.deviceId, label, async (id, signal) => {
     const items = await api<Advice[]>(`/tanks/${props.tankId}/alerts/${id}/advice`, { signal })
     return items[0]?.check
-  })
+  }, () => void session.refresh(true))
   setUnsaved(() => dashboard?.dirty() ?? false)
 })
 onBeforeUnmount(() => { setUnsaved(null); dashboard?.dispose() })

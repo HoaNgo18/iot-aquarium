@@ -1,3 +1,28 @@
+import { todayVN } from './format.ts'
+import type { AlertRecord } from '../types/monitoring.ts'
+
+export function incidentDays(rows: AlertRecord[]) {
+  // Backfilled alerts can arrive out of time order. Keep the API cursor order intact.
+  const days = new Map<string, AlertRecord[]>()
+  for (const row of [...rows].sort((a,b) => Date.parse(b.started_at) - Date.parse(a.started_at))) {
+    const day = todayVN(new Date(row.started_at))
+    if (!days.has(day)) days.set(day, [])
+    days.get(day)!.push(row)
+  }
+  return days
+}
+
+export function incidentReading(row: AlertRecord) {
+  const value = row.value_at_start
+  if (value == null || !Number.isFinite(value)) return ''
+  const metric = row.alert_type.replace(/^(forecast|unusual)_/, '')
+  const text = value.toLocaleString('vi-VN', { minimumFractionDigits: metric === 'temperature' ? 1 : 0, maximumFractionDigits: 2 })
+  if (metric === 'temperature') return text + ' °C'
+  if (metric === 'ph') return text
+  if (metric === 'clarity' || metric === 'turbidity') return text + '%'
+  return ''
+}
+
 export interface CareLog {id:number;tank_id:number;alert_id:number|null;action:string;note:string|null;performed_at:string;created_at:string}
 export interface Incident {id:number;device_id:string;alert_type:string;category:string;message:string;started_at:string;detected_at:string;ended_at:string|null;acknowledged_at:string|null;metric:string|null;threshold_low:number|null;threshold_high:number|null;value_at_start:number|null;peak_value:number|null;care_logs:CareLog[];seconds_to_acknowledge:number|null;seconds_to_recovery:number|null;seconds_action_to_recovery:number|null}
 export const ACTIONS:Record<string,string>={water_change:'Thay nước',heater_adjust:'Điều chỉnh máy sưởi',clean_probe:'Vệ sinh đầu dò',recalibrate:'Hiệu chuẩn lại',feeding_change:'Điều chỉnh cho ăn',filter_clean:'Vệ sinh lọc',other:'Việc khác'}

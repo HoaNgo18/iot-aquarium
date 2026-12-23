@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {incidentStatus,duration,incidentWindow,chartSegments} from '../src/app/incidents.ts'
+import {incidentDays,incidentReading,incidentStatus,duration,incidentWindow,chartSegments} from '../src/app/incidents.ts'
 test('viewed and recovered are independent; action does not resolve',()=>{
  assert.deepEqual(incidentStatus({ended_at:null,acknowledged_at:'now'},[{}]),{condition:'Đang xảy ra',awareness:'Đã xem',action:'Đã xử lý — đang chờ số đo trở lại bình thường'})
  assert.equal(incidentStatus({ended_at:'end',acknowledged_at:null}).awareness,'Chưa xem')
@@ -27,4 +27,21 @@ test('incident routes reject malformed identifiers',()=>{
 test('invalid sensor health makes a gap despite numeric values',()=>{
  const data=[{measured_at:'2026-01-01T00:00:00Z',ph:7},{measured_at:'2026-01-01T00:00:05Z',ph:8,sensor_health:{ph:false}},{measured_at:'2026-01-01T00:00:10Z',ph:7}]
  assert.equal(chartSegments(data,'ph').length,2)
+})
+
+test('group by Vietnamese start date without changing the pagination cursor', () => {
+  const rows = ['2026-12-23T16:59:00Z','2026-12-23T17:00:00Z','2026-12-23T18:00:00Z']
+    .map((started_at, id) => ({ id, started_at }))
+  const days = incidentDays(rows)
+  assert.deepEqual([...days.keys()], ['2026-12-24', '2026-12-23'])
+  assert.deepEqual(days.get('2026-12-24').map(a => a.id), [2, 1])
+  assert.equal(rows.at(-1).id, 2)
+})
+
+test('incident history shows only the initial reading, never the peak or limits', () => {
+  const alert = { alert_type: 'temperature', value_at_start: 20.5, peak_value: 18, threshold_low: 22, threshold_high: 30 }
+  assert.equal(incidentReading(alert), '20,5 °C')
+  assert.equal(incidentReading({ ...alert, value_at_start: null }), '')
+  assert.equal(incidentReading({ alert_type: 'ph', value_at_start: 6.24 }), '6,24')
+  assert.equal(incidentReading({ alert_type: 'clarity', value_at_start: 50 }), '50%')
 })

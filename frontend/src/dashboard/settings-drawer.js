@@ -73,6 +73,19 @@ export function mountSettingsDrawer(root, options) {
   const tabFields = { temperature: ['temperature_min_c', 'temperature_max_c'], ph: ['ph_min', 'ph_max'],
     clarity: ['clear_min_pct', 'cloudy_below_pct', 'clear_recovery_above_pct', 'cloudy_recovery_above_pct'],
     alerts: ['sensor_timeout_minutes', 'median_window', 'ema_seconds', 'alert_after_seconds'] };
+  const status = $('#settings-status');
+  let popupTimer;
+  function clearPopup() {
+    clearTimeout(popupTimer);
+    if (status.classList.contains('saved')) {
+      status.classList.remove('saved');
+      status.textContent = '';
+    }
+  }
+  function limitsChanged() {
+    return [...tabFields.temperature, ...tabFields.ph, ...tabFields.clarity]
+      .some(key => draft[key] !== document.values[key]);
+  }
   function selectTab(key, focus = false) {
     for (const tab of form.querySelectorAll('[data-settings-tab]')) {
       const active = tab.dataset.settingsTab === key; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
@@ -128,8 +141,7 @@ export function mountSettingsDrawer(root, options) {
       drawClaritySparkline($('#settings-clarity-preview'), current.clarityHistory ?? [], current.baselines ?? [],
         Object.keys(errors).some(key => tabFields.clarity.includes(key)) ? document.values : draft);
     }
-    const changedLimits = document && draft && ['temperature_min_c', 'temperature_max_c', 'ph_min', 'ph_max', ...tabFields.clarity]
-      .some(key => draft[key] !== document.values[key]);
+    const changedLimits = document && draft && limitsChanged();
     if (drawer.open) options.onPreview(changedLimits && !Object.keys(errors).length ? draft : null);
   }
   function accept(next, id) {
@@ -178,7 +190,7 @@ export function mountSettingsDrawer(root, options) {
   listen($('#open-settings'), 'click', () => open());
   listen($('#settings-close'), 'click', () => drawer.close());
   listen(drawer, 'cancel', event => { if (busy || options.getCurrent().baselineSaving) event.preventDefault(); });
-  listen(drawer, 'close', () => { root.ownerDocument.body.classList.remove('settings-open'); options.onPreview(null); });
+  listen(drawer, 'close', () => { clearPopup(); root.ownerDocument.body.classList.remove('settings-open'); options.onPreview(null); });
   listen(form, 'keydown', event => {
     const tab = event.target.closest('[data-settings-tab]');
     if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -187,6 +199,7 @@ export function mountSettingsDrawer(root, options) {
   });
   for (const tab of form.querySelectorAll('[data-settings-tab]')) listen(tab, 'click', () => selectTab(tab.dataset.settingsTab));
   listen(form, 'input', event => {
+    clearPopup();
     const control = event.target;
     if (!control.name || !draft || busy) return;
     const key = control.name;
@@ -210,7 +223,7 @@ export function mountSettingsDrawer(root, options) {
     const source = TEMPERATURE_PRESETS[draft.temperature_preset]?.source; $('#preset-source').hidden = !source; if (source) $('#preset-source').href = source;
     render();
   });
-  listen($('#settings-defaults'), 'click', () => { draft = { ...document.defaults }; updateInputs(); $('#settings-status').textContent = 'Đã đưa về mặc định. Bấm Lưu để áp dụng.'; render(); });
+  listen($('#settings-defaults'), 'click', () => { clearPopup(); draft = { ...document.defaults }; updateInputs(); $('#settings-status').textContent = 'Đã đưa về mặc định. Bấm Lưu để áp dụng.'; render(); });
   listen($('#settings-cancel'), 'click', async () => {
     const id = deviceId;
     draft = { ...document.values }; updateInputs(); setBusy(true);
@@ -220,18 +233,28 @@ export function mountSettingsDrawer(root, options) {
   });
   listen(form, 'submit', async event => {
     event.preventDefault(); if (busy || !dirty() || Object.keys(validateSettings(draft)).length) return;
-    const id = deviceId; setBusy(true); $('#settings-status').textContent = 'Đang lưu…';
+    clearPopup();
+    const id = deviceId, thresholdsChanged = limitsChanged();
+    setBusy(true); status.textContent = 'Đang lưu…';
     try {
       const saved = await options.request(id, '/settings', { method: 'PUT', body: JSON.stringify({ revision: document.revision, values: draft }) });
-      document = saved; draft = { ...saved.values }; updateInputs(); $('#settings-status').textContent = 'Đã lưu cài đặt cho thiết bị này.';
-      await loadHistory(); setBusy(false); await options.onSaved(saved);
-    } catch (error) { $('#settings-status').textContent = error.message; }
-    finally { if (busy) setBusy(false); render(); }
+      if (lifetime.signal.aborted || id !== deviceId) return;
+      document = saved; draft = { ...saved.values }; updateInputs();
+      status.classList.add('saved');
+      status.textContent = thresholdsChanged ? 'Đã lưu ngưỡng cảnh báo thành công.' : 'Đã lưu cài đặt thành công.';
+      popupTimer = setTimeout(clearPopup, 3500);
+      options.onSaved(saved);
+      void loadHistory();
+    } catch (error) {
+      if (!lifetime.signal.aborted) { clearPopup(); status.textContent = error.message; }
+    } finally {
+      if (!lifetime.signal.aborted) setBusy(false);
+    }
   });
   listen($('#settings-reset-baseline'), 'click', () => options.onBaseline());
   listen($('#settings-history-retry'), 'click', loadHistory);
   listen(root.ownerDocument.defaultView, 'resize', render);
   return { accept, dirty, openClarity: () => open('clarity'), refreshHistory: () => drawer.open ? loadHistory() : Promise.resolve(),
-    setBaselineStatus: message => { $('#settings-status').textContent = message; },
-    dispose() { lifetime.abort(); loadGeneration++; requestGeneration++; drawer.remove(); root.ownerDocument.body.classList.remove('settings-open'); } };
+    setBaselineStatus: message => { clearPopup(); $('#settings-status').textContent = message; },
+    dispose() { clearPopup(); lifetime.abort(); loadGeneration++; requestGeneration++; drawer.remove(); root.ownerDocument.body.classList.remove('settings-open'); } };
 }

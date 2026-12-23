@@ -280,6 +280,14 @@ html:has(.settings-drawer[open]) { overflow: hidden; }
 .settings-scroll h3 { margin: 0 0 18px; font-size: 16px; }
 #settings-status { color: var(--text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
 #settings-status:empty { display: none; }
+#settings-status.saved {
+  position: absolute; inset: 16px 16px auto; z-index: 2; pointer-events: none;
+  display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 16px;
+  border: 1px solid var(--ok); border-radius: 12px; background: var(--plate-hi);
+  color: var(--ink); box-shadow: var(--plate-shadow); font-size: 15px; font-weight: 600;
+  animation: toast-in .18s ease both;
+}
+#settings-status.saved::before { content: '✓'; color: var(--ok); font-size: 22px; }
 .settings-field { display: grid; gap: 7px; margin: 0 0 16px; min-width: 0; color: var(--text-secondary); }
 .settings-input { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .settings-field input[type="number"], .settings-field select { width: 100%; min-width: 0; height: 44px; border: 1px solid var(--control-border); border-radius: var(--radius-md); padding: 8px 10px; background: var(--face); box-shadow: var(--well-shadow); color: var(--text); font-size: 14px; }

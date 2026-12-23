@@ -31,6 +31,7 @@
   margin-left:-17px; border-radius:1px; background:var(--index);
 }
 .shell-tools { display:flex; align-items:center; gap:8px; margin-left:auto; min-width:0; }
+.shell-tools > .key.sq { height:var(--square); border-radius:50%; }
 .shell-bar .shell-icon { stroke-width:1.7; }
 .shell-count {
   position:absolute; top:-6px; right:-6px; min-width:20px; height:20px; padding:0 5px;
@@ -127,7 +128,7 @@
 .shell-dialog-header h2 { margin:0; }
 /* Các khung dùng chung trên các trang và biểu mẫu. */
 :where(.shell-tank-card,.shell-reminder-list,.shell-notification-list,.shell-settings-section,
-  .incident-summary,.incident-chart,.incident-timeline,.incident-history-list,
+  .incident-summary,.incident-chart,.incident-history-list,
   .incident-page .care-log-panel,.guide-panels,.calendar) {
   border:1px solid var(--line); border-radius:var(--radius-xl);
   background:var(--panel-fill); box-shadow:var(--plate-shadow);
@@ -281,9 +282,6 @@
 
 
 
-.incident-page{font-size:14px;min-height:0}.incident-summary,.incident-chart,.incident-timeline,.incident-page .care-log-panel{padding:20px 22px;margin-bottom:16px}.incident-column .care-log-panel{margin:0}.incident-filters{display:flex;align-items:end;gap:12px}.incident-filters .shell-field{flex:0 1 280px}.incident-values{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 36px;margin:16px 0 0}.incident-values dt{color:var(--text-secondary);font-size:13px}.incident-values dd{margin:2px 0 0;font-size:16px;font-weight:500;font-variant-numeric:tabular-nums}.incident-values .is-main dd{font-size:var(--num);line-height:1.25;letter-spacing:-.02em}
-/* Left: what is wrong, what to do, the readings. Right: what was done. A phone shows both lists as one. */
-.incident-board{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px;align-items:start}.incident-column{display:flex;flex-direction:column;gap:16px;min-width:0}.incident-column>:is(section,p){margin:0}
-.incident-summary header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.incident-summary header>div{min-width:0}.incident-summary h2{margin:0;overflow-wrap:anywhere}.incident-summary header h2{font-size:22px;line-height:1.3}.incident-summary p{margin:6px 0 0;color:var(--text-secondary);overflow-wrap:anywhere}.incident-summary .advice{margin-top:12px}.incident-summary>.shell-button{margin-top:16px}.incident-timeline ol{list-style:none;margin:0;padding:0}.incident-timeline li+li{border-top:1px solid var(--border)}
-.incident-timeline small,.care-log-panel small{display:block;color:var(--text-muted);font-size:13px}.incident-timeline li{padding:12px 0}.care-log-panel header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.care-log-panel h2{margin:0}.care-log-panel ul{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow-y:auto}.care-log-panel li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border)}.care-log-panel li>div{min-width:0;overflow-wrap:anywhere}.care-log-panel p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.care-log-panel textarea{background-color:var(--face);box-shadow:var(--well-shadow);color:var(--text);border:1px solid var(--control-border);padding:10px;resize:vertical;font:inherit;width:100%;border-radius:var(--radius-md)}.incident-history-list{margin:16px 0 0;padding:0;list-style:none;overflow:hidden}.incident-history-list li+li{border-top:1px solid var(--border)}.incident-history-list li>.shell-button{margin:12px 16px}.incident-history-list a{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 16px;color:var(--text);text-decoration:none}.incident-history-list a:hover{background:var(--surface-elevated)}.incident-history-list strong{display:block;font-size:15px}.incident-history-list small{display:block;margin-top:2px;font-size:13px;line-height:1.5;color:var(--text-secondary)}.incident-history-list a>.shell-icon{color:var(--text-muted)}
-@media(max-width:759px){.incident-page .shell-page-heading{flex-wrap:wrap}.incident-board{display:flex;flex-direction:column;align-items:stretch}.incident-column{display:contents}.incident-column>.is-later{order:1}}
+.incident-page{font-size:14px;min-height:0}.incident-filters{display:flex;align-items:end;gap:12px}.incident-filters .shell-field{flex:0 1 280px}
+.care-log-panel small{display:block;color:var(--text-muted);font-size:13px}.care-log-panel header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.care-log-panel h2{margin:0}.care-log-panel ul{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow-y:auto}.care-log-panel li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border)}.care-log-panel li>div{min-width:0;overflow-wrap:anywhere}.care-log-panel p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.care-log-panel textarea{background-color:var(--face);box-shadow:var(--well-shadow);color:var(--text);border:1px solid var(--control-border);padding:10px;resize:vertical;font:inherit;width:100%;border-radius:var(--radius-md)}.incident-history-list{margin:16px 0 0;padding:0;list-style:none;overflow:hidden}.incident-history-list li+li{border-top:1px solid var(--border)}.incident-history-list li>.shell-button{margin:12px 16px}.incident-history-list a{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 16px;color:var(--text);text-decoration:none}.incident-history-list a:hover{background:var(--surface-elevated)}.incident-history-list strong{display:block;font-size:15px}.incident-history-list small{display:block;margin-top:2px;font-size:13px;line-height:1.5;color:var(--text-secondary)}.incident-history-list a>.shell-icon{color:var(--text-muted)}
+@media(max-width:759px){.incident-page .shell-page-heading{flex-wrap:wrap}}

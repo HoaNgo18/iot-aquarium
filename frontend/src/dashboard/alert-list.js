@@ -2,7 +2,7 @@ import { durationLabel } from './presentation.js';
 
 const RECENT = 10;
 const TITLES = {
-  temperature: 'Nhiệt độ', ph: 'pH', clarity: 'Độ trong thấp', turbidity: 'Nước đục', offline: 'Mất kết nối',
+  temperature: 'Nhiệt độ', ph: 'pH', clarity: 'Nước đục', turbidity: 'Nước đục', offline: 'Mất kết nối',
   forecast_temperature: 'Báo sớm nhiệt độ', forecast_ph: 'Báo sớm pH', forecast_clarity: 'Báo sớm độ trong',
   unusual_temperature: 'Nhiệt độ khác thường lệ', unusual_ph: 'pH khác thường lệ', unusual_clarity: 'Độ trong khác thường lệ',
   sensor_error: 'Lỗi đầu dò', sensor_error_temperature: 'Lỗi đầu dò nhiệt độ', sensor_error_ph: 'Lỗi đầu dò pH',
@@ -11,17 +11,58 @@ const TITLES = {
 const UNITS = { temperature: [1, ' °C'], ph: [2, ''] };
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const number = (value, digits) => value.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const limit = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+const limit = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
-/** Title and one line of detail. The full message is on the incident page. */
+// Keep the direction tied to the limits recorded when the incident began.
+function excursion(row) {
+  const { threshold_low: low, threshold_high: high } = row;
+  for (const value of [row.value_at_start, row.peak_value]) {
+    if (!Number.isFinite(value)) continue;
+    if (Number.isFinite(low) && value < low) return { kind: 'low', value };
+    if (Number.isFinite(high) && value > high) return { kind: 'high', value };
+  }
+  // Older records may only have the original Vietnamese message.
+  const side = row.message?.match(/(thấp|cao) hơn (?:mức|ngưỡng)|quá (thấp|cao)/i);
+  if (side) return { kind: (side[1] || side[2]).toLowerCase() === 'thấp' ? 'low' : 'high' };
+  if (/dưới (?:mức|ngưỡng)/i.test(row.message)) return { kind: 'low' };
+  if (/(?:trên|vượt) (?:mức|ngưỡng) (?:cao|tối đa|trên)/i.test(row.message)) return { kind: 'high' };
+  return { kind: 'warning' };
+}
+
+export function alertKind(row) {
+  if (row.alert_type === 'offline') return 'lost';
+  if (['clarity', 'turbidity'].includes(row.alert_type)) return 'low';
+  if (UNITS[row.alert_type]) return excursion(row).kind;
+  if (/^(forecast|unusual)_/.test(row.alert_type)) {
+    if (row.threshold_low != null && row.threshold_high == null) return 'low';
+    if (row.threshold_high != null && row.threshold_low == null) return 'high';
+  }
+  return 'warning';
+}
+
 export function describeAlert(row) {
   const title = TITLES[row.alert_type] ?? 'Cảnh báo thiết bị';
-  const unit = UNITS[row.alert_type], { value_at_start: value, threshold_low: low, threshold_high: high } = row;
-  if (unit && [value, low, high].every(Number.isFinite)) {
-    const side = value > high ? ' cao' : value < low ? ' thấp' : '';
-    return { title: title + side, detail: `${number(value, unit[0])}${unit[1]} · ngưỡng ${limit(low)}–${limit(high)}${unit[1]}` };
+  const unit = UNITS[row.alert_type], { threshold_low: low, threshold_high: high } = row;
+  if (unit) {
+    const { kind, value } = excursion(row);
+    const side = kind === 'low' ? 'thấp' : kind === 'high' ? 'cao' : '';
+    const critical = row.severity === 'critical' || /quá (thấp|cao)/i.test(row.message);
+    const label = side ? title + (critical ? ' quá ' : ' ') + side : title + ' ngoài ngưỡng';
+    if (value == null) return { title: label, detail: row.message || '' };
+    const bounds = Number.isFinite(low) && Number.isFinite(high) ? limit(low) + '–' + limit(high)
+      : Number.isFinite(low) ? 'tối thiểu ' + limit(low) : 'tối đa ' + limit(high);
+    const digits = Number(value.toFixed(unit[0])) === (kind === 'low' ? low : high) ? 2 : unit[0];
+    return { title: label, detail: `${number(value, digits)}${unit[1]} · ngưỡng ${bounds}${unit[1]}` };
   }
-  if (row.alert_type.startsWith('forecast_')) return { title, detail: row.message.replace(/^Báo sớm: /, '').replace(/\.$/, '') };
+  if (row.alert_type === 'clarity' && Number.isFinite(row.value_at_start)) {
+    const bound = Number.isFinite(low) ? ` · ngưỡng ${limit(low)}%` : '';
+    return { title, detail: `Độ trong ${limit(row.value_at_start)}%${bound}` };
+  }
+  if (row.alert_type.startsWith('forecast_')) {
+    const kind = alertKind(row);
+    const trend = kind === 'low' ? ' giảm' : kind === 'high' ? ' tăng' : '';
+    return { title: title + trend, detail: row.message.replace(/^Báo sớm: /, '').replace(/\.$/, '') };
+  }
   if (row.alert_type.startsWith('unusual_')) {
     const detail = row.message.split('. ')[0].replace(/^.*? đang /, '');
     return { title, detail: detail.charAt(0).toUpperCase() + detail.slice(1) };

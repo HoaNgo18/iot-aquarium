@@ -61,6 +61,19 @@
 .choice label { flex:1; font-size:14px; }
 @media(max-width:360px) { .choice label { padding-inline:6px; } }
 .segmented button { font-size:13px; }
+@media (forced-colors: none) {
+  :is(.shell-field, .settings-field) select {
+    appearance:none;
+    padding-inline:12px 34px;
+    text-overflow:ellipsis;
+    background-image:
+      linear-gradient(45deg, transparent 37%, currentColor 38% 62%, transparent 63%),
+      linear-gradient(-45deg, transparent 37%, currentColor 38% 62%, transparent 63%);
+    background-position:right 17px center, right 12px center;
+    background-size:5px 5px;
+    background-repeat:no-repeat;
+  }
+}
 :is(.shell-field input,.shell-field select,.shell-field textarea,.day-head select,.care-log-panel textarea,.settings-field input,.settings-field select):hover:not(:disabled) {
   background-color:var(--surface-hover); border-color:var(--control-border);
 }

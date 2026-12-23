@@ -7,7 +7,7 @@ import type { Tank } from '../app/types'
 import AppIcon from './AppIcon.vue'
 import HourDial from './HourDial.vue'
 
-const props = defineProps<{ rows: DayRow[]; tank: Tank; end: number; eventTime: number | null }>()
+const props = defineProps<{ rows: DayRow[]; tank: Tank; end: number; stale: boolean }>()
 const hour = defineModel<number | null>({ required: true })
 const id = useId()
 const glass = ref<HTMLElement>()
@@ -61,13 +61,12 @@ const plots = computed(() => props.rows.map((row, index) => {
 }))
 
 const cursorHour = computed(() => {
-  if (props.eventTime != null) return Math.max(0, Math.min(24, 24 + (props.eventTime - props.end) / HOUR))
   if (hour.value === 0) return 0
   return hour.value == null || hour.value === 24 ? 24 : hour.value + .5
 })
 const cursor = computed(() => x(cursorHour.value))
 const when = computed(() => {
-  if (hour.value == null || hour.value === 24) return 'Bây giờ'
+  if (hour.value == null || hour.value === 24) return props.stale ? clockTime(props.end) : 'Bây giờ'
   const at = axisTime(cursorHour.value)
   return clockTime(at) + (todayVN(new Date(at)) !== todayVN(new Date(props.end)) ? ' hôm qua' : '')
 })
@@ -89,12 +88,6 @@ function move(event: PointerEvent) {
   const offset = event.clientX - el.getBoundingClientRect().left - el.clientLeft
   hour.value = Math.max(0, Math.min(24, Math.floor((offset - left.value) / (right.value - left.value) * 24)))
 }
-function reveal() {
-  const el = glass.value!
-  const bounds = el.getBoundingClientRect()
-  if (bounds.top < 0 || bounds.bottom > window.innerHeight - 70) el.scrollIntoView({ block:'center' })
-}
-defineExpose({ reveal })
 </script>
 
 <template>

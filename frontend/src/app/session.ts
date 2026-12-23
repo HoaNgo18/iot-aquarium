@@ -15,6 +15,7 @@ export function createSession() {
     // Changing the password removes this browser's push subscription, so its settings must reload.
     passwordChanges: 0,
   })
+  const dayHistory = new Map<string, { tankId: number; rows: import('./dayChart').Sample[]; at: number }>()
   let generation = 0
   let refreshing: Promise<void> | null = null
   let tankFailures = 0, reminderFailures = 0
@@ -25,6 +26,7 @@ export function createSession() {
     noticeTimer = setTimeout(() => { state.notice = '' }, 6000)
   }
   function clear() {
+    dayHistory.clear()
     generation++; controller.abort(); controller = new AbortController(); refreshing = null
     state.user = null; state.tanks = []; state.reminders = []; state.alerts = []
     state.tanksError = state.remindersError = state.alertsError = state.notice = ''
@@ -107,7 +109,7 @@ export function createSession() {
   const visible = () => { state.now = new Date(); if (!document.hidden) void refresh() }
   window.addEventListener(SESSION_EVENT, expire)
   document.addEventListener('visibilitychange', visible)
-  return { state, dueReminders, notificationCount, initialize, authenticated, refresh, notify, logout,
+  return { state, dayHistory, dueReminders, notificationCount, initialize, authenticated, refresh, notify, logout,
     dispose() { clear(); clearInterval(tick); window.removeEventListener(SESSION_EVENT, expire); document.removeEventListener('visibilitychange', visible) } }
 }
 export type Session = ReturnType<typeof createSession>

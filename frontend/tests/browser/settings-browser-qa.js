@@ -94,7 +94,7 @@ async page => {
   await drawer.locator('[name="median_window"]').fill('5');
   await drawer.locator('[name="ema_seconds"]').fill('7');
   await drawer.locator('#settings-save').click();
-  await drawer.getByText('Đã lưu cài đặt cho thiết bị này.', { exact: true }).waitFor();
+  await drawer.getByText('Đã lưu ngưỡng cảnh báo thành công.', { exact: true }).waitFor();
   check(settingsWrites === 1, 'Settings were not saved once');
   check(doc('settings-ui-a').values.clear_min_pct === 88, 'Clarity threshold not persisted');
   check(doc('settings-ui-a').values.median_window === 5 && doc('settings-ui-a').values.ema_seconds === 7, 'Advanced filter not persisted');
