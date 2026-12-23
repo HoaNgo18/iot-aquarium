@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
       <section class="legend-panel">
         <h2>Chú thích biểu tượng</h2>
         <ul class="legend">
-          <li v-for="[kind, label] in legend" :key="label"><LevelGlyph :kind="kind" :wave="!kind"/>{{ label }}</li>
+          <li v-for="[kind, label] in legend" :key="label"><LevelGlyph :kind="kind"/>{{ label }}</li>
         </ul>
       </section>
     </template>

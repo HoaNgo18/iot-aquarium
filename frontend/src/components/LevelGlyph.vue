@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ kind: 'low' | 'high' | 'lost' | 'warning' | null; wave?: boolean }>()
+const props = defineProps<{ kind: 'low' | 'high' | 'lost' | 'warning' | null }>()
 const y = computed(() => props.kind === 'low' ? 28 : props.kind === 'high' ? 6 : 17)
-// The legend shows a healthy tank as a line stepping gently inside a longer range.
-const line = computed(() => props.wave ? 'M5 18L13 13L23 21L34 17' : 'M4 17H20L30 ' + y.value)
+// A healthy tank is a line stepping gently inside a longer range.
+const wave = computed(() => !props.kind)
+const line = computed(() => wave.value ? 'M5 18L13 13L23 21L34 17' : 'M4 17H20L30 ' + y.value)
 </script>
 
 <template>
