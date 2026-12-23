@@ -169,7 +169,7 @@ function move(event: PointerEvent) {
   <div class="side">
     <HourDial v-model="hour" :description="description" />
     <p>Xoay núm để xem lại từng giờ trong ngày</p>
-    <a class="key" :href="tankHref(tank.device_id)"><span>Mở {{ tank.name.replace(/^Bể /,'bể ') }}</span><AppIcon name="next" :size="20"/></a>
+    <a class="key" :href="tankHref(tank.device_id, 'overview')"><span>Mở {{ tank.name.replace(/^Bể /,'bể ') }}</span><AppIcon name="next" :size="20"/></a>
   </div>
 </template>
 

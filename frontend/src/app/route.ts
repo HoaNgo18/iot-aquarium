@@ -23,10 +23,13 @@ export function parseRoute(hash: string): Route {
   return { page: 'not-found' }
 }
 /** Pages one level down get the same back arrow in the top bar. */
-export function backTarget(page: Page): { href: string; label: string } | null {
+export function backTarget(page: Page, from?: string | null): { href: string; label: string } | null {
+  if (page === 'tank' && from === 'overview') return { href: '#/', label: PAGE_TITLES.overview }
+  if (page === 'incident' && from === 'notifications') return { href: '#/notifications', label: PAGE_TITLES.notifications }
   if (page === 'tank') return { href: '#/tanks', label: PAGE_TITLES.tanks }
   if (page === 'incident') return { href: '#/incidents', label: PAGE_TITLES.incidents }
   if (page === 'incidents') return { href: '#/notifications', label: PAGE_TITLES.notifications }
   return null
 }
-export const tankHref = (deviceId: string) => `#/tank/${encodeURIComponent(deviceId)}`
+export const tankHref = (deviceId: string, from?: 'overview') =>
+  `#/tank/${encodeURIComponent(deviceId)}${from === 'overview' ? '?from=overview' : ''}`

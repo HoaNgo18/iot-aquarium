@@ -189,6 +189,19 @@ export function mountSettingsDrawer(root, options) {
   }
   listen($('#open-settings'), 'click', () => open());
   listen($('#settings-close'), 'click', () => drawer.close());
+  function onBackdrop(event) {
+    if (event.target !== drawer) return false;
+    const box = drawer.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX >= box.right ||
+      event.clientY < box.top || event.clientY >= box.bottom;
+  }
+  // Dragging from a slider or text field onto the backdrop should not dismiss the form.
+  let startedOutside = false;
+  listen(drawer, 'pointerdown', event => { startedOutside = onBackdrop(event); });
+  listen(drawer, 'click', event => {
+    if (startedOutside && onBackdrop(event) && !$('#settings-close').disabled) drawer.close();
+    startedOutside = false;
+  });
   listen(drawer, 'cancel', event => { if (busy || options.getCurrent().baselineSaving) event.preventDefault(); });
   listen(drawer, 'close', () => { clearPopup(); root.ownerDocument.body.classList.remove('settings-open'); options.onPreview(null); });
   listen(form, 'keydown', event => {

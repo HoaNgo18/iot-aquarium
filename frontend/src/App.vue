@@ -26,9 +26,10 @@ const hash = ref(location.hash), route = computed(() => parseRoute(hash.value))
 const dark = ref(document.documentElement.dataset.theme === 'dark')
 const main = ref<HTMLElement | null>(null)
 const title = computed(() => route.value.page === 'tank' ? state.tanks.find(tank => tank.device_id === route.value.deviceId)?.name ?? PAGE_TITLES.tank : PAGE_TITLES[route.value.page])
-const back = computed(() => backTarget(route.value.page))
+const query = computed(() => new URLSearchParams(hash.value.split('?')[1]))
+const back = computed(() => backTarget(route.value.page, query.value.get('from')))
 const accountDialog = ref<InstanceType<typeof AccountDialogs>>()
-const addOnOpen = computed(() => new URLSearchParams(hash.value.split('?')[1]).get('add') === '1')
+const addOnOpen = computed(() => query.value.get('add') === '1')
 const leaving = ref('')
 function leave() { const next = leaving.value; leaving.value = ''; setUnsaved(null); location.hash = next.slice(1) || '/' }
 function changedRoute() {
@@ -65,7 +66,7 @@ onBeforeUnmount(() => {
       <main id="shell-main" ref="main" tabindex="-1" class="shell-main">
         <OverviewView v-if="route.page === 'overview'" />
         <TanksView v-else-if="route.page === 'tanks'" :key="hash" :add-on-open="addOnOpen" />
-        <TankDetailView v-else-if="route.page === 'tank'" :key="route.deviceId" :device-id="route.deviceId!" />
+        <TankDetailView :from="query.get('from') === 'overview' ? 'overview' : undefined" v-else-if="route.page === 'tank'" :key="route.deviceId" :device-id="route.deviceId!" />
         <IncidentDetailView v-else-if="route.page==='incident'" :key="hash" :device-id="route.deviceId!" :alert-id="route.alertId!"/><IncidentHistoryView v-else-if="route.page==='incidents'"/>
         <RemindersView v-else-if="route.page === 'reminders'" />
         <GuideView v-else-if="route.page === 'guide'" />

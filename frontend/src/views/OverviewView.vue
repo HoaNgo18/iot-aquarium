@@ -80,7 +80,14 @@ const rows = computed(() => {
   const alerts = [...active, ...recent.value.filter(a => !active.some(b => b.id === a.id) && (a.ended_at || state.alertsError || tank.open_alerts > active.length))]
   return METRICS.map(m => dayRow(m.key, tank, data.rows, alerts, data.at))
 })
+let hoverTimer: ReturnType<typeof setTimeout> | undefined
+function cancelPreview() { clearTimeout(hoverTimer) }
+function preview(id: number) {
+  cancelPreview()
+  if (shown.value?.id !== id) hoverTimer = setTimeout(() => choose(id), 250)
+}
 function choose(id: number) {
+  clearTimeout(hoverTimer)
   picked.value = id
   hour.value = null
 }
@@ -89,8 +96,7 @@ function navigate(event: KeyboardEvent, index: number) {
   if (!delta) return
   event.preventDefault()
   const next = (index + delta + tanks.value.length) % tanks.value.length
-  choose(tanks.value[next].tank.id)
-  list.value?.querySelectorAll('button')[next].focus()
+  list.value?.querySelectorAll('a')[next].focus()
 }
 let controller = new AbortController()
 let retry: ReturnType<typeof setTimeout> | undefined
@@ -164,6 +170,7 @@ onBeforeUnmount(() => {
   details.abort()
   insightsRequest.abort()
   clearTimeout(retry)
+  clearTimeout(hoverTimer)
   timers.forEach(clearInterval)
   document.removeEventListener('visibilitychange', reload)
 })
@@ -184,20 +191,24 @@ onBeforeUnmount(() => {
     </div>
     <template v-else-if="shown">
       <section class="tuner" :class="{single:tanks.length === 1}" aria-label="24 giờ qua">
-        <div ref="list" class="tanks" role="radiogroup" aria-label="Chọn bể">
-          <button v-for="(row,i) in tanks" :key="row.tank.id" role="radio" :aria-checked="shown.id === row.tank.id"
-            :tabindex="shown.id === row.tank.id ? 0 : -1" class="tank" @keydown="navigate($event,i)" @click="choose(row.tank.id)">
-            <LevelGlyph :kind="row.kind"/>
-            <strong>{{ row.tank.name }}</strong>
+        <div ref="list" class="tanks" role="group" aria-label="Các bể">
+          <a v-for="(row,i) in tanks" :key="row.tank.id" :href="tankHref(row.tank.device_id, 'overview')"
+            class="tank" :class="{selected:shown.id === row.tank.id}"
+            @mouseenter="preview(row.tank.id)" @mouseleave="cancelPreview"
+            @focus="choose(row.tank.id)" @keydown="navigate($event,i)">
+            <div class="tank-heading">
+              <strong>{{ row.tank.name }}</strong>
+              <LevelGlyph :kind="row.kind"/>
+            </div>
             <span :class="{late:row.rank && row.kind !== 'lost'}">{{ row.label }}</span>
-            <small :title="row.reason">{{ row.reason }}</small>
-          </button>
+            <small>{{ row.reason }}</small>
+          </a>
         </div>
         <OverviewChart v-if="day" v-model="hour" :tank="shown" :rows="rows" :end="day.at" :stale="historyError"/>
         <div v-else class="waiting" role="status">
           <template v-if="historyError">Chưa tải được số đo 24 giờ qua. <button class="key" @click="loadHistory()">Thử lại</button></template>
           <template v-else>Đang tải số đo…</template>
-          <a class="key" :href="tankHref(shown.device_id)">Mở {{ shown.name }}</a>
+          <a class="key" :href="tankHref(shown.device_id, 'overview')">Mở {{ shown.name }}</a>
         </div>
       </section>
       <p v-if="historyError && day" role="alert">Chưa cập nhật được số đo. Đang hiển thị dữ liệu đến {{ clockTime(day.at) }}. <button class="key" @click="loadHistory()">Thử lại</button></p>
@@ -228,17 +239,21 @@ onBeforeUnmount(() => {
   transition:transform .12s,box-shadow .15s
 }
 .tank:active { transform:translateY(1px) }
-.tank[aria-checked=true] { background:var(--plate-lo); box-shadow:0 2px 5px #0c1f1840 inset; border-color:var(--soft) }
-[data-theme=dark] .tank[aria-checked=true] { box-shadow:0 2px 6px #000b inset }
-.tank[aria-checked=true]::after { content:""; position:absolute; right:14px; top:18px; width:18px; height:5px; border-radius:1px; background:var(--index) }
-.tank strong { font-size:18px; font-weight:620; font-variation-settings:"FLAR" 100; line-height:1.35 }
+.tank.selected { background:var(--plate-lo); box-shadow:0 2px 5px #0c1f1840 inset; border-color:var(--soft) }
+[data-theme=dark] .tank.selected { box-shadow:0 2px 6px #000b inset }
+.tank { text-decoration:none }
+.tank:hover strong { text-decoration:underline }
+.tank-heading {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:8px;
+  width:100%; margin-bottom:auto;
+}
+.tank strong { min-width:0; font-size:24px; font-weight:720; font-variation-settings:"FLAR" 100; line-height:1.3; text-wrap:balance }
 .tank span { font-size:16px; font-weight:600 }
-.tank .glyph { width:78px; height:60px; margin:0 0 auto -4px }
+.tank .glyph { width:52px; height:40px }
 .tank small { text-wrap:pretty; color:var(--soft); font-size:14px; line-height:1.4 }
 @media(min-width:1181px) {
   .tanks:has(> :nth-child(3)) .tank { padding:9px 12px; gap:2px }
   .tanks:has(> :nth-child(3)) .glyph { width:42px; height:32px }
-  .tanks:has(> :nth-child(3)) .tank strong { font-size:16px }
   .tanks:has(> :nth-child(3)) .tank small { font-size:13px }
 }
 @media(min-width:1181px) {
@@ -291,7 +306,8 @@ onBeforeUnmount(() => {
   .tuner :deep(.side .key) { margin:0; padding-inline:8px; white-space:normal }
   .tank { padding:8px 12px; gap:2px }
   .tank .glyph { width:36px; height:26px }
-  .tank strong,.tank span { font-size:15px }
+  .tank strong { font-size:21px }
+  .tank span { font-size:15px }
 }
 @media(max-width:1180px) {
   .tuner { grid-template-columns:minmax(0,1fr) 242px }
@@ -305,11 +321,10 @@ onBeforeUnmount(() => {
   .tuner { margin:0 -8px; padding:10px; gap:12px; grid-template-columns:minmax(0,1fr) }
   .tanks { gap:8px }
   .tank { padding:12px 11px; gap:3px; flex-basis:calc((100% - 8px)/2) }
-  .tank strong { font-size:16px }
+  .tank strong { font-size:20px }
   .tank span { font-size:14.5px; line-height:1.35 }
   .tank small { font-size:13.5px }
-  .tank .glyph { width:52px; height:40px }
-  .tank[aria-checked=true]::after { top:0; right:50%; margin-right:-9px; height:4px }
+  .tank .glyph { width:34px; height:26px }
   .legend-panel { padding:18px 0 0 }
 }
 </style>

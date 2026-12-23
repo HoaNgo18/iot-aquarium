@@ -38,8 +38,14 @@
   border-radius:10px; background:var(--out-ink); color:var(--on-safe);
   font-size:12px; font-weight:650; line-height:20px; text-align:center;
 }
-.tank-detail-navigation { display:flex; align-items:center; gap:10px; padding:10px var(--gutter) 0; }
-.bar-title { margin:0; font-size:18px; }
+.tank-detail-navigation { display:flex; align-items:center; gap:10px; padding:12px var(--gutter) 0; }
+.tank-detail-navigation .bar-title, .tank-picker .tank-name {
+  display:flex; align-items:center; min-width:0; min-height:44px; padding:4px 10px;
+}
+.bar-title { margin:0; font:600 23px/1.45 var(--font-sans); letter-spacing:-.018em; }
+@media(max-width:900px) {
+  .bar-title { font-size:21px; }
+}
 
 @media(min-width:861px) {
   .shell-layout { display:flex; flex-direction:column; min-height:0; height:calc(100dvh - env(safe-area-inset-bottom)); }
@@ -117,6 +123,7 @@
 .shell-form-pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
 .shell-password { position:relative; }
 .shell-password input { padding-right:50px; }
+.shell-password input::-ms-reveal { display:none; }
 .shell-password button { position:absolute; right:0; top:0; }
 .shell-hint { color:var(--text-muted); font-size:13px; line-height:1.6; margin:-8px 0 0; }
 .shell-actions { display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:8px; }

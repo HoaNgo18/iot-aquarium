@@ -39,7 +39,7 @@ const empty = computed(() => !reminders.value.length && !alerts.value.length)
         <h2>Cảnh báo đang mở</h2>
         <ul class="shell-notification-list">
           <li v-for="alert in alerts" :key="`${alert.device_id}-${alert.id}`">
-            <a :href="incidentHref(alert.device_id,alert.id)">
+            <a :href="incidentHref(alert.device_id, alert.id, 'notifications')">
               <LevelGlyph :kind="alert.kind" />
               <div class="shell-grow">
                 <h3>{{ alert.title }}</h3>

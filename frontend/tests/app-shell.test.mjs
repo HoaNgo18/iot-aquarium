@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseRoute, tankHref } from '../src/app/route.ts'
+import { incidentHref } from '../src/app/incidents.ts'
+import { backTarget, parseRoute, tankHref } from '../src/app/route.ts'
 import { reminderGroup, dueLabel, groupReminders } from '../src/app/reminders.ts'
 import { todayVN, validDate, numberText } from '../src/app/format.ts'
 import { clarityLabel } from '../src/app/tanks.ts'
@@ -72,4 +73,13 @@ test('API keeps session credentials, handles 204 and hides Pydantic internals', 
     globalThis.fetch = async () => new Response(JSON.stringify({ detail: 'Tên đăng nhập đã được dùng' }), { status: 409 })
     await assert.rejects(api('/auth/register'), { message: 'Tên đăng nhập đã được dùng' })
   } finally { globalThis.fetch = original }
+})
+
+test('detail links preserve their source and ignore unrecognized destinations', () => {
+  const back = hash => backTarget(parseRoute(hash).page, new URLSearchParams(hash.split('?')[1]).get('from'))
+  assert.deepEqual(back(tankHref('demo', 'overview')), { href: '#/', label: 'Tổng quan' })
+  assert.equal(back(tankHref('demo')).href, '#/tanks')
+  assert.deepEqual(back(incidentHref('demo', 7, 'notifications')), { href: '#/notifications', label: 'Thông báo' })
+  assert.equal(back(incidentHref('demo', 7)).href, '#/incidents')
+  assert.equal(back('#/tank/demo?from=notifications').href, '#/tanks')
 })

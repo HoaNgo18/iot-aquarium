@@ -54,6 +54,11 @@ async page => {
   await page.locator('#open-settings').click();
   const drawer = page.locator('#settings-drawer');
   await drawer.getByRole('heading', { name: 'Cài đặt bể cá' }).waitFor();
+  await drawer.locator('#settings-title').click();
+  check(await drawer.isVisible(), 'Clicking inside closed settings');
+  await page.mouse.click(20, 200);
+  await drawer.waitFor({ state: 'hidden' });
+  await page.locator('#open-settings').click();
   await drawer.locator('[name="temperature_preset"]').selectOption('tropical');
   check(await drawer.locator('[name="temperature_min_c"]').inputValue() === '24', 'Preset did not fill minimum');
   check(await drawer.locator('[name="temperature_max_c"]').inputValue() === '26', 'Preset did not fill maximum');

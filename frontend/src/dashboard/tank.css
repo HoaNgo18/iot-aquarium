@@ -6,12 +6,12 @@
 .tank-board [hidden] { display:none }
 .tank-picker,.tank-tools,.tank-controls,.connection-pill,.tank-meter h2,.quick-log header,.quick-entry { display:flex; align-items:center; gap:10px }
 .tank-picker,.tank-tools { margin-bottom:-8px; min-width:0 }
-.tank-picker { gap:18px }
-.tank-picker .tank-name { display:flex; align-items:center; position:relative; min-width:0; gap:8px }
+.tank-picker .key.sq svg { width:20px; height:20px }
+.tank-picker .tank-name { position:relative; gap:8px; border-radius:8px }
 .tank-picker .tank-name svg { flex:none }
-.tank-picker h1 { font-size:27px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.tank-picker select { position:absolute; inset:0; width:100%; opacity:0; min-height:var(--control-h) }
-.tank-picker .tank-name:focus-within { outline:2px solid var(--ink); outline-offset:-2px; border-radius:6px }
+.tank-picker h1 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.tank-picker select { position:absolute; inset:0; width:100%; height:100%; opacity:0 }
+.tank-picker .tank-name:focus-within { outline:2px solid var(--ink) }
 .tank-tools .connection-pill { margin-right:auto; text-align:left; color:var(--soft); border:none; font-weight:500; background:transparent }
 .tank-tools .status-dot { width:11px; height:11px; border:1px solid var(--ink); background:var(--face-safe) }
 .tank-board svg { width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
@@ -101,15 +101,13 @@
   .quick-actions button { min-height:46px }
   .tank-care { padding:16px }
   .tank-picker { max-width:100% }
-  .tank-picker h1 { font-size:23px }
-  .tank-picker .tank-name { min-height:44px }
 }
 @media(max-width:620px) {
   .tank-board { padding-inline:8px; gap:12px }
-  .tank-picker,.tank-tools { margin-inline:8px; gap:6px }
-  .tank-picker { gap:12px; margin-bottom:-6px }
-  .tank-picker a span,#open-settings span,#export-csv-open span,#refresh-button span { display:none }
-  .tank-picker a,#open-settings,#export-csv-open,#refresh-button { width:46px; padding:0 }
+  .tank-tools { margin-inline:8px; gap:6px }
+  .tank-picker { margin-inline:8px; margin-bottom:-6px }
+  #open-settings span,#export-csv-open span,#refresh-button span { display:none }
+  #open-settings,#export-csv-open,#refresh-button { width:46px; padding:0 }
   .tank-tools .connection-pill { padding:0 4px; gap:6px; flex:1; min-width:120px }
   .tank-tools .header-alerts { padding-inline:9px; gap:5px }
   .tank-meters,.tank-chart { padding:10px }

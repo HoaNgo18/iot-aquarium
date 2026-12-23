@@ -40,6 +40,9 @@ async page=>{
  incident.ended_at=new Date().toISOString();incident.seconds_action_to_recovery=1200;incident.seconds_to_recovery=3600;ws.send(JSON.stringify({type:'alerts',device_id:tank.device_id,data:[]}));
  await page.getByText('Đã phục hồi',{exact:true}).first().waitFor();await page.getByText('Phục hồi sau 20 phút kể từ việc xử lý đầu tiên.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Xoá nhật ký Điều chỉnh máy sưởi'}).click();await page.getByRole('button',{name:'Xoá',exact:true}).click();await page.getByText('Chưa có việc chăm sóc được ghi lại.',{exact:true}).waitFor();
+ await page.getByRole('link',{name:'Quay lại Thông báo'}).click();
+ await page.getByRole('link',{name:'Lịch sử sự cố'}).click();
+ await page.locator('.incident-history-list a').first().click();
  await page.getByRole('link',{name:'Quay lại Lịch sử sự cố'}).click();await page.getByRole('combobox',{name:'Trạng thái',exact:true}).waitFor();await page.getByRole('combobox',{name:'Trạng thái',exact:true}).selectOption('closed');
  check(!errors.length,errors.join(';'));return {sizes,checks:['care does not resolve','awareness','websocket recovery','acknowledgment feedback','delete confirmation','history'],runtimeErrors:errors,realBackendWrites:0,writes:writes.length};
 }
