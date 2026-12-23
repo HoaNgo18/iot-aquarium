@@ -15,7 +15,7 @@ export function incidentDays(rows: AlertRecord[]) {
 export function incidentReading(row: AlertRecord) {
   const value = row.value_at_start
   if (value == null || !Number.isFinite(value)) return ''
-  const metric = row.alert_type.replace(/^(forecast|unusual)_/, '')
+  const metric = row.alert_type.replace(/^(forecast|unusual|sudden)_/, '')
   const text = value.toLocaleString('vi-VN', { minimumFractionDigits: metric === 'temperature' ? 1 : 0, maximumFractionDigits: 2 })
   if (metric === 'temperature') return text + ' °C'
   if (metric === 'ph') return text
@@ -28,7 +28,8 @@ export interface Incident {id:number;device_id:string;alert_type:string;category
 export const ACTIONS:Record<string,string>={water_change:'Thay nước',heater_adjust:'Điều chỉnh máy sưởi',clean_probe:'Vệ sinh đầu dò',recalibrate:'Hiệu chuẩn lại',feeding_change:'Điều chỉnh cho ăn',filter_clean:'Vệ sinh lọc',other:'Việc khác'}
 export const SOURCE:Record<string,string>={water:'Chất lượng nước',sensor:'Cảm biến',connectivity:'Kết nối'}
 /** Raised before a limit is crossed, so its end is not a recovery. */
-export const isEarly=(type?:string)=>/^(forecast|unusual)_/.test(type??'')
+export const isEarly=(type?:string)=>/^(forecast|unusual|sudden)_/.test(type??'')
+export const isSudden=(type?:string)=>!!type?.startsWith('sudden_')
 export const isUnusual=(type?:string)=>!!type?.startsWith('unusual_')
 export function incidentStatus(a:Pick<Incident,'ended_at'|'acknowledged_at'>&{alert_type?:string},logs:CareLog[]=[]){return {condition:a.ended_at?(isEarly(a.alert_type)?'Đã kết thúc':'Đã phục hồi'):'Đang xảy ra',awareness:a.acknowledged_at?'Đã xem':'Chưa xem',action:!a.ended_at&&logs.length?'Đã xử lý — đang chờ số đo trở lại bình thường':''}}
 export function duration(seconds:number|null){if(seconds==null)return '—';const s=Math.max(0,Math.floor(seconds));return s<60?`${s} giây`:s<3600?`${Math.floor(s/60)} phút`:`${Math.floor(s/3600)} giờ${s%3600<60?'':` ${Math.floor(s%3600/60)} phút`}`}

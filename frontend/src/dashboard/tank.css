@@ -33,6 +33,7 @@
 .tank-meter:is([data-status=warning],[data-status=danger]) .status-badge::before { content:'⚠  ' }
 .meter-value { font-size:33px; line-height:1.2; font-weight:590; letter-spacing:-.02em }
 .meter-value small { font-size:18px }
+.meter-note { margin:0; font-size:14px; line-height:1.35; font-weight:540; color:var(--out-ink) }
 #temperature-card small { margin-left:5px }
 .meter-value button { font-size:15px; float:right }
 .is-stale .meter-value { color:var(--face-soft) }

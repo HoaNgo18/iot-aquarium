@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ACTIONS, chartSegments, isEarly, isUnusual, type Incident } from '../app/incidents'
+import { ACTIONS, chartSegments, isEarly, isSudden, isUnusual, type Incident } from '../app/incidents'
 import { clockTime, formatDate, formatStamp, numberText, todayVN } from '../app/format'
 import { METRICS, nearestPoint, type Point } from '../app/insights'
 import { labelledPoints, niceScale, timeTicks } from '../dashboard/chart-layout.js'
@@ -31,7 +31,7 @@ const x = (time: number) => LEFT + (time - start.value) / (end.value - start.val
 const limits = computed<[number | null, number | null]>(() => {
   const { incident: a, thresholds: v } = props
   if (!water.value) return [null, null]
-  if (early.value) return [a.threshold_low, a.threshold_high]
+  if (early.value && !isSudden(a.alert_type)) return [a.threshold_low, a.threshold_high]
   return [a.threshold_low ?? { temperature_c: v.temperature_min_c, ph: v.ph_min, clarity_pct: v.cloudy_below_pct }[a.metric ?? ''] ?? null,
     a.threshold_high ?? { temperature_c: v.temperature_max_c, ph: v.ph_max, turbidity_pct: v.turbidity_warning_pct }[a.metric ?? ''] ?? null]
 })

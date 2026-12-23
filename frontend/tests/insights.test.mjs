@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nearestPoint, telegramStep, trendScale, usualNotes } from '../src/app/insights.ts'
+import { nearestPoint, openRemark, telegramStep, trendScale } from '../src/app/insights.ts'
 import { incidentStatus } from '../src/app/incidents.ts'
 
 test('a nearby limit joins the scale, a far one does not flatten the line', () => {
@@ -31,19 +31,8 @@ test('a finished forecast is not called a recovery', () => {
   assert.equal(incidentStatus({ ended_at: 'x', acknowledged_at: null, alert_type: 'unusual_ph' }).condition, 'Đã kết thúc')
   assert.equal(incidentStatus({ ended_at: 'x', acknowledged_at: null, alert_type: 'ph' }).condition, 'Đã phục hồi')
 })
-test('usual level: one line per card, one shared line while learning', () => {
-  const usual = (days, expected = null) => ({ ready: expected != null, days, days_needed: 4, expected, low: null, high: null, direction: null })
-  const item = (temperature, ph, clarity) => ({ metrics: { temperature: { usual: temperature }, ph: { usual: ph }, clarity: { usual: clarity } } })
-  assert.deepEqual(usualNotes(item(usual(5, 26.23), usual(5, 7.1), usual(0))), { metrics: { temperature: 'Thường lệ giờ này 26,2 °C', ph: 'Thường lệ giờ này 7,10' }, learning: '' })
-  assert.equal(usualNotes(item(usual(2), usual(1), usual(0))).learning, 'Đang học nhịp riêng của bể: 2/4 ngày có đủ số đo.')
-  // Offline, or a server that does not send the field yet.
-  for (const quiet of [null, item(null, null, null), item()]) assert.deepEqual(usualNotes(quiet), { metrics: {}, learning: '' })
-})
-test('a problem without an alert is told once on the card it concerns', () => {
-  const metrics = Object.fromEntries(['temperature', 'ph', 'clarity'].map(key => [key, { usual: null }]))
-  const watch = { level: 'watch', headline: 'Nên kiểm tra đầu dò pH', focus: 'ph', alert_id: null, metrics }
-  assert.deepEqual(usualNotes(watch, true).metrics, { ph: 'Nên kiểm tra đầu dò pH' })
-  assert.deepEqual(usualNotes(watch, false).metrics, {})
-  assert.deepEqual(usualNotes({ ...watch, alert_id: 4 }, true).metrics, {})
-  assert.deepEqual(usualNotes({ ...watch, level: 'ok' }, true).metrics, {})
+test('a problem without an alert is told once on the metric it concerns', () => {
+  const watch = { level: 'watch', headline: 'pH vừa nhảy từ 7,60 xuống 7,00, nên xem lại đầu dò', focus: 'ph', alert_id: null }
+  assert.deepEqual(openRemark(watch), { metric: 'ph', text: watch.headline })
+  for (const quiet of [null, { ...watch, alert_id: 4 }, { ...watch, level: 'ok' }, { ...watch, focus: null }]) assert.equal(openRemark(quiet), null)
 })

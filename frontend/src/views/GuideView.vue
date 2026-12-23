@@ -11,6 +11,7 @@ function openSection(section?: HTMLDetailsElement) {
 const alerts = [
   { name: 'Ngoài ngưỡng', meaning: 'Nhiệt độ, pH hoặc độ trong đã ra khỏi khoảng bạn đặt.', action: 'Mở sự cố để xem gợi ý. Kiểm tra đầu dò trước, rồi mới xử lý nước.' },
   { name: 'Báo sớm', meaning: 'Số đo còn trong ngưỡng nhưng có thể chạm ngưỡng trong khoảng 2 giờ tới.', action: 'Còn thời gian để kiểm tra máy sưởi, lọc hoặc lượng thức ăn.' },
+  { name: 'Đổi nhanh', meaning: 'Số đo thay đổi mạnh trong thời gian ngắn, dù chưa tới ngưỡng. Thường báo sau 1 đến 3 phút nếu nước đổi đột ngột.', action: 'Xem đầu dò còn ngập trong nước không, rồi kiểm tra máy sưởi hoặc nước vừa thêm vào.' },
   { name: 'Khác thường lệ', meaning: 'Số đo còn trong ngưỡng nhưng lệch với mức bể này thường có vào cùng giờ. Cần ít nhất 4 ngày số đo để học.', action: 'Nghĩ xem hôm nay có gì khác: máy sưởi, thời tiết, cho ăn.' },
   { name: 'Lỗi đầu dò', meaning: 'Thiết bị vẫn chạy nhưng một đầu dò không gửi số đo. Đây không phải dấu hiệu nước có vấn đề.', action: 'Cắm chặt lại dây và lau nhẹ đầu dò.' },
   { name: 'Mất kết nối', meaning: 'Không nhận được số đo mới, nên chưa biết tình trạng nước.', action: 'Kiểm tra nguồn điện và Wi-Fi của thiết bị.' },

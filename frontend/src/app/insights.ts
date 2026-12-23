@@ -1,4 +1,3 @@
-import { numberText } from './format.ts'
 export type MetricKey = 'temperature' | 'ph' | 'clarity'
 export interface MetricForecast { limit: number; direction: 'up' | 'down'; at: string; earliest_at: string; latest_at: string }
 /** What this tank usually reads at this time of day, learned from its last seven days. */
@@ -23,21 +22,9 @@ export const FIELD_UNITS: Record<string, { unit: string; decimals: number }> = O
 /** Overview only mentions the analysis when there is something to act on. */
 export const needsAttention = (item?: Insights | null): item is Insights => item?.level === 'watch' || item?.level === 'act'
 
-export interface UsualNotes { metrics: Partial<Record<MetricKey, string>>; learning: string }
-/** One short line per metric card, or a single line while the tank is still being learned. */
-export function usualNotes(item?: Insights | null, tellProblem = false): UsualNotes {
-  const notes: UsualNotes = { metrics: {}, learning: '' }, known = METRICS.flatMap(metric => {
-    const usual = item?.metrics[metric.key].usual
-    return usual ? [{ ...metric, usual }] : []
-  })
-  for (const { key, unit, decimals, usual } of known) if (usual.ready && usual.expected != null)
-    notes.metrics[key] = `Thường lệ giờ này ${numberText(usual.expected, decimals)}${unit === '%' ? '%' : unit && ` ${unit}`}`
-  if (tellProblem && needsAttention(item) && item.focus && !item.alert_id) notes.metrics[item.focus] = item.headline
-  if (known.length && !known.some(({ usual }) => usual.ready)) {
-    const best = known.reduce((a, b) => b.usual.days > a.usual.days ? b : a).usual
-    notes.learning = `Đang học nhịp riêng của bể: ${best.days}/${best.days_needed} ngày có đủ số đo.`
-  }
-  return notes
+/** What Overview says about a tank that has no alert behind it. The tank page repeats it on the metric it concerns. */
+export function openRemark(item?: Insights | null): { metric: MetricKey; text: string } | null {
+  return needsAttention(item) && item.focus && !item.alert_id ? { metric: item.focus, text: item.headline } : null
 }
 
 export interface Point { time: number; value: number }

@@ -33,7 +33,7 @@ const save = (change: Partial<Status>) => run(async () => {
   const next = { ...status.value!, ...change }
   status.value = await api<Status>('/telegram', { method: 'PUT', body: jsonBody({ notify_forecast: next.notify_forecast, notify_recovery: next.notify_recovery }) })
   showToast('Đã lưu cài đặt Telegram', 'notify_forecast' in change
-    ? `${next.notify_forecast ? 'Sẽ' : 'Không'} báo sớm khi sắp chạm ngưỡng.` : `${next.notify_recovery ? 'Sẽ' : 'Không'} báo khi bể trở lại bình thường.`)
+    ? `${next.notify_forecast ? 'Sẽ' : 'Không'} báo sớm trước khi chạm ngưỡng.` : `${next.notify_recovery ? 'Sẽ' : 'Không'} báo khi bể trở lại bình thường.`)
 })
 const test = () => run(async () => { await api('/telegram/test', { method: 'POST' }); showToast('Đã gửi tin thử', 'Kiểm tra Telegram của bạn.') })
 const unlink = () => run(async () => { await api('/telegram', { method: 'DELETE' }); removing.value = false; showToast('Đã ngắt kết nối Telegram'); await refresh() })
@@ -47,7 +47,7 @@ onMounted(refresh); onBeforeUnmount(stop)
       <p v-else-if="step === 'off'">Máy chủ chưa bật thông báo Telegram.</p>
       <template v-else-if="step === 'linked'">
         <strong>Đã kết nối</strong>
-        <label><input type="checkbox" :checked="status!.notify_forecast" :disabled="busy" @change="save({ notify_forecast: !status!.notify_forecast })"/> Báo sớm khi sắp chạm ngưỡng hoặc khác thường lệ</label>
+        <label><input type="checkbox" :checked="status!.notify_forecast" :disabled="busy" @change="save({ notify_forecast: !status!.notify_forecast })"/> Báo sớm khi nước đổi nhanh, sắp chạm ngưỡng hoặc khác thường lệ</label>
         <label><input type="checkbox" :checked="status!.notify_recovery" :disabled="busy" @change="save({ notify_recovery: !status!.notify_recovery })"/> Báo khi bể trở lại bình thường</label>
         <div class="buttons"><button type="button" class="shell-button" :disabled="busy" @click="test">Gửi tin thử</button><button type="button" class="shell-button" :disabled="busy" @click="removing = true">Ngắt kết nối</button></div>
       </template>
