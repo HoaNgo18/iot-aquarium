@@ -146,7 +146,8 @@ function updateKpis() {
     const offline = status === METRIC_CARD_STATUSES.offline;
     const fault = status === METRIC_CARD_STATUSES.error;
     const alert = status === METRIC_CARD_STATUSES.attention;
-    const visible = !fault && calibrated && Number.isFinite(value);
+    // Before the first clean water mark, clarity is measured against the default of the device.
+    const visible = !fault && (calibrated || metric === 'clarity') && Number.isFinite(value);
     $('.status-badge', card).textContent = offline ? (visible ? 'Số đo cuối' : 'Chưa có số đo')
       : fault ? 'Lỗi đầu dò' : !calibrated ? 'Chưa hiệu chuẩn'
       : metric === 'clarity' ? clarityText(row)

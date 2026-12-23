@@ -100,6 +100,18 @@ class ClarityTests(unittest.TestCase):
         for i in range(15): self.send(200 if i % 2 else 294, -75 + i * 5)
         self.assertEqual(self.client.post('/api/v1/devices/clarity-test/clarity/baselines', json={}).status_code, 409)
 
+    def test_baseline_ignores_one_bubble_and_explains_a_moving_signal(self):
+        url = '/api/v1/devices/clarity-test/clarity/baselines'
+        for i in range(10): self.send(130 + 15 * i + 30, -120 + i * 5)  # Probe just put in the water
+        for i in range(10): self.send(200 + 9 * i, -50 + i * 5)
+        rising = self.client.post(url, json={})
+        self.assertEqual(rising.status_code, 409)
+        self.assertIn('đang tăng', rising.json()['detail'])
+        for i in range(10): self.send(200 if i == 4 else 290, 0.1 * i - 1)  # Settled, one bubble
+        saved = self.client.post(url, json={})
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()['reference_mv'], 290)
+
     def test_baseline_persists_isolates_history_and_devices(self):
         for i in range(15): self.send(280, -75 + i * 5)
         response = self.client.post('/api/v1/devices/clarity-test/clarity/baselines', json={'water_changed': True})

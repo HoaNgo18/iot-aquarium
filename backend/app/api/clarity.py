@@ -15,6 +15,28 @@ from app.services.device_settings import effective_settings
 
 router = APIRouter(prefix="/api/v1/devices", tags=["clarity"])
 
+BASELINE_SAMPLES = 10
+
+
+def unstable_reason(values: list[float]) -> str | None:
+    """Why these readings, newest first, cannot become the clean water mark. None when they can."""
+    value = median(values)
+    allowed = max(10, value * .1)
+    # Without the highest and the lowest reading, so that one bubble does not block saving.
+    kept = sorted(values)[1:-1]
+    spread = kept[-1] - kept[0]
+    if spread <= allowed:
+        return None
+    half = len(values) // 2
+    drift = median(values[:half]) - median(values[half:])
+    measured = f"{100 * spread / value:.0f}%, cần dưới {100 * allowed / value:.0f}%"
+    if abs(drift) > spread / 2:
+        return (f"Số đo vẫn đang {'tăng' if drift > 0 else 'giảm'} ({measured}). "
+                "Đầu dò vừa vào nước cần thời gian ổn định, chờ thêm 1 phút rồi bấm Lưu lại.")
+    return (f"Số đo đang dao động ({measured}). Giữ đầu dò yên, gạt bọt khí bám trên đầu dò, "
+            "tránh đèn chiếu thẳng rồi thử lại.")
+
+
 @router.get("/{device_id}/clarity/config")
 def clarity_config(device_id: str, db: Session = Depends(get_db)):
     values, _ = effective_settings(db, device_id)
@@ -44,15 +66,15 @@ def set_baseline(device_id: str, body: BaselineRequest, db: Session = Depends(ge
         raise HTTPException(404, "Không tìm thấy thiết bị")
     samples = list(db.scalars(select(Telemetry).where(Telemetry.device_id == device_id,
         Telemetry.measured_at >= now - timedelta(seconds=90), Telemetry.measured_at <= now)
-        .order_by(Telemetry.measured_at.desc()).limit(15)))
-    if device.connectivity != "online" or len(samples) < 10 or (now - utc(samples[0].measured_at)).total_seconds() > 15:
+        .order_by(Telemetry.measured_at.desc()).limit(BASELINE_SAMPLES)))
+    if device.connectivity != "online" or len(samples) < BASELINE_SAMPLES or (now - utc(samples[0].measured_at)).total_seconds() > 15:
         raise HTTPException(409, "Cần thiết bị online và ít nhất 10 mẫu mới. Giữ đầu dò trong nước sạch khoảng 1 phút.")
     values = [s.turbidity_mv for s in samples]
     if any(v is None or not 150 <= v <= 3000 for v in values):
         raise HTTPException(409, "Điện áp chưa hợp lệ; không thể đặt mốc.")
     value = median(values)
-    if max(values) - min(values) > max(10, value * .1):
-        raise HTTPException(409, "Tín hiệu chưa ổn định. Giữ đầu dò yên, kiểm tra bọt khí và ánh sáng rồi thử lại.")
+    if reason := unstable_reason(values):
+        raise HTTPException(409, reason)
     previous_baseline = db.scalar(select(ClarityBaseline).where(ClarityBaseline.device_id == device_id)
                                   .order_by(ClarityBaseline.created_at.desc(), ClarityBaseline.id.desc()).limit(1))
     previous_reference = previous_baseline.reference_mv if previous_baseline else samples[0].turbidity_reference_mv

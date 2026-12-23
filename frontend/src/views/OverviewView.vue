@@ -56,7 +56,7 @@ function tankCard(tank: Tank) {
       if (side && limits && value != null) {
         kind = side
         const unit = key === 'temperature' ? ' °C' : ''
-        label = (key === 'temperature' ? 'Nhiệt độ ' : 'pH ') + readingText(key, value) + unit
+        label = (key === 'temperature' ? 'Nhiệt độ ' : 'pH ') + readingText(key, value)
         reason = (side === 'low' ? 'Thấp hơn mức ' + limits.low : 'Cao hơn mức ' + limits.high).replace('.', ',') + unit
         if (alert) reason += ', từ ' + relativeTime(alert.started_at, +state.now)
         break
@@ -190,10 +190,10 @@ onBeforeUnmount(() => {
       <a href="#/guide">Xem hướng dẫn</a>
     </div>
     <template v-else-if="shown">
-      <section class="tuner" :class="{single:tanks.length === 1}" aria-label="24 giờ qua">
+      <section class="tuner" :class="{compact:tanks.length <= 2}" aria-label="24 giờ qua">
         <div ref="list" class="tanks" role="group" aria-label="Các bể">
           <a v-for="(row,i) in tanks" :key="row.tank.id" :href="tankHref(row.tank.device_id, 'overview')"
-            class="tank" :class="{selected:shown.id === row.tank.id}"
+            class="tank" :aria-current="shown.id === row.tank.id ? 'true' : undefined"
             @mouseenter="preview(row.tank.id)" @mouseleave="cancelPreview"
             @focus="choose(row.tank.id)" @keydown="navigate($event,i)">
             <div class="tank-heading">
@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.shell-main > .overview { padding-block:20px 14px }
+.shell-main > .overview { --caption-size:15px; padding-block:20px 14px }
 .tuner {
   --chart-height:auto;
   display:grid; grid-template-columns:272px minmax(0,1fr) 188px; gap:20px; padding:18px;
@@ -239,36 +239,59 @@ onBeforeUnmount(() => {
   transition:transform .12s,box-shadow .15s
 }
 .tank:active { transform:translateY(1px) }
-.tank.selected { background:var(--plate-lo); box-shadow:0 2px 5px #0c1f1840 inset; border-color:var(--soft) }
-[data-theme=dark] .tank.selected { box-shadow:0 2px 6px #000b inset }
 .tank { text-decoration:none }
-.tank:hover strong { text-decoration:underline }
+.tank:hover { border-color:var(--soft) }
+.tank[aria-current] {
+  border-color:var(--ok);
+  background:color-mix(in srgb, var(--band) 38%, var(--plate-lo));
+  box-shadow:inset 0 0 0 1px var(--ok), var(--key-shadow);
+}
+.tank[aria-current] strong {
+  text-decoration:underline 2px var(--ok);
+  text-underline-offset:4px;
+}
+/* The same green as the chart it opens. */
+:root:not([data-theme=dark]) .tank[aria-current] {
+  --ink:#fff; --soft:#e3eee8; --ok:#d6f5e4; --out-ink:#ffd0be; --hot:#ffc2aa; --band:#8fb3a5; --halo:#476e5f;
+  border-color:#35524a;
+  background:linear-gradient(115deg,#577f70,#476e5f);
+  box-shadow:inset 0 1px 0 #ffffff40, 0 3px 8px #184f3933;
+}
 .tank-heading {
   display:flex; align-items:flex-start; justify-content:space-between; gap:8px;
-  width:100%; margin-bottom:auto;
+  width:100%; margin-bottom:6px;
 }
 .tank strong { min-width:0; font-size:24px; font-weight:720; font-variation-settings:"FLAR" 100; line-height:1.3; text-wrap:balance }
-.tank span { font-size:16px; font-weight:600 }
+.tank span, .tank small { font-size:var(--caption-size); line-height:1.35 }
+.tank span { margin-top:auto; font-weight:600 }
 .tank .glyph { width:52px; height:40px }
-.tank small { text-wrap:pretty; color:var(--soft); font-size:14px; line-height:1.4 }
+.tank small { font-size:calc(var(--caption-size) - 1px); text-wrap:pretty; color:var(--soft) }
 @media(min-width:1181px) {
-  .tanks:has(> :nth-child(3)) .tank { padding:9px 12px; gap:2px }
-  .tanks:has(> :nth-child(3)) .glyph { width:42px; height:32px }
-  .tanks:has(> :nth-child(3)) .tank small { font-size:13px }
+  .tanks .tank { flex:none; min-height:136px; padding:13px 14px; gap:3px }
+  .tanks .glyph { width:44px; height:34px }
+  .tuner.compact {
+    grid-template-columns:minmax(0,1fr) 272px;
+    grid-template-rows:minmax(0,max-content) minmax(100px,1fr);
+    row-gap:14px;
+  }
+  .compact .tanks { grid-area:1/2 }
+  .compact :deep(.glass), .compact .waiting { grid-area:1/1/3/2 }
+  .compact :deep(.side) { grid-area:2/2; container-type:size; justify-content:center; flex-flow:row wrap; align-content:center }
+  .compact :deep(.knob) { width:clamp(96px,calc(100cqh - 118px),180px) }
+  .compact :deep(.side p) { width:100% }
+  .compact :deep(.side .key) { margin-top:0 }
+  @container (height < 260px) {
+    .compact :deep(.side p) { display:none }
+    .compact :deep(.knob) { width:min(164px,calc(100cqh - 68px)) }
+  }
+  @container (height < 160px) {
+    .compact :deep(.knob) { width:90px; flex:none }
+    .compact :deep(.side .key) { flex:1 }
+  }
 }
-@media(min-width:1181px) {
-  .tuner.single { grid-template-columns:minmax(0,1fr) 232px; grid-template-rows:auto minmax(0,1fr); row-gap:14px }
-  .single .tanks { grid-area:1/2; height:auto; overflow:visible; padding:0; margin:0 }
-  .single .tank { flex:none; padding:12px 14px }
-  .single .tank .glyph { width:48px; height:36px; margin-bottom:2px }
-  .single :deep(.glass),.single .waiting { grid-area:1/1/3/2 }
-  .single :deep(.side) { grid-area:2/2 }
-  .single :deep(.side) { container-type:size }
-  .single :deep(.knob) { width:clamp(90px,calc(100cqh - 124px),180px) }
-}
-@media(min-width:1181px) and (max-height:819px) {
-  .single :deep(.side p) { display:none }
-  .single :deep(.knob) { width:clamp(90px,calc(100cqh - 58px),164px) }
+@media(min-width:1181px) and (max-height:759px) {
+  .tanks .tank { min-height:124px; padding:9px 12px }
+  .tank-heading { margin-bottom:2px }
 }
 .waiting { grid-column:2/-1; display:grid; align-content:center; justify-items:center; gap:12px; overflow-wrap:anywhere }
 .waiting a { white-space:normal }
@@ -276,11 +299,12 @@ onBeforeUnmount(() => {
 .legend-panel { flex:none; padding:16px 6px 0 }
 .legend-panel h2 { margin:0 0 8px; font-size:19px; line-height:1.35; font-weight:600 }
 .legend { display:flex; justify-content:space-between; gap:10px; list-style:none; margin:0; padding:0 }
-.legend li { display:flex; align-items:center; gap:9px; min-height:36px; font-size:15px }
+.legend li { display:flex; align-items:center; gap:9px; min-height:36px; font-size:var(--caption-size) }
 .legend .glyph { width:38px; height:30px }
 @media(max-width:800px) {
   .legend { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px }
-  .legend li { flex-direction:column; text-align:center; gap:5px; font-size:14px }
+  .shell-main > .overview { --caption-size:14px }
+  .legend li { flex-direction:column; text-align:center; gap:5px }
 }
 @media(max-width:540px) {
   .legend { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -293,8 +317,6 @@ onBeforeUnmount(() => {
 @media(min-width:861px) and (max-height:759px) {
   .shell-main > .overview { padding-block:8px }
   .tuner { padding:10px 14px; flex-basis:348px }
-  .tank { padding:8px 12px; gap:2px }
-  .tank .glyph { width:46px; height:34px }
   .legend-panel { padding-top:8px }
   .legend-panel h2 { font-size:17px; margin-bottom:0 }
 }
@@ -307,7 +329,6 @@ onBeforeUnmount(() => {
   .tank { padding:8px 12px; gap:2px }
   .tank .glyph { width:36px; height:26px }
   .tank strong { font-size:21px }
-  .tank span { font-size:15px }
 }
 @media(max-width:1180px) {
   .tuner { grid-template-columns:minmax(0,1fr) 242px }
@@ -322,8 +343,6 @@ onBeforeUnmount(() => {
   .tanks { gap:8px }
   .tank { padding:12px 11px; gap:3px; flex-basis:calc((100% - 8px)/2) }
   .tank strong { font-size:20px }
-  .tank span { font-size:14.5px; line-height:1.35 }
-  .tank small { font-size:13.5px }
   .tank .glyph { width:34px; height:26px }
   .legend-panel { padding:18px 0 0 }
 }

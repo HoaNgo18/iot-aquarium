@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { clockTime, todayVN } from '../app/format'
-import { HOUR, pointLabels, readingText, type DayRow } from '../app/dayChart'
+import { HOUR, pointLabels, readingText, units, type DayRow } from '../app/dayChart'
 import { tankHref } from '../app/route'
 import type { Tank } from '../app/types'
 import AppIcon from './AppIcon.vue'
@@ -19,7 +19,8 @@ const observer = new ResizeObserver(([{ contentRect }]) => {
 onMounted(() => observer.observe(glass.value!))
 onBeforeUnmount(() => observer.disconnect())
 const compact = computed(() => width.value < 560)
-const left = computed(() => compact.value ? 38 : 200)
+const labelX = 45
+const left = computed(() => compact.value ? 56 : 226)
 const right = computed(() => width.value - (compact.value ? 16 : 40))
 const top = computed(() => compact.value ? 0 : 14)
 const foot = computed(() => height.value - 40)
@@ -27,7 +28,6 @@ const rowHeight = computed(() => (foot.value - top.value) / 3)
 const x = (h: number) => left.value + h / 24 * (right.value - left.value)
 const pointX = (h: number) => x(h + .5)
 const names = { temperature: 'Nhiệt độ', ph: 'pH', clarity: 'Độ trong' }
-const units = { temperature: ' °C', ph: '', clarity: '%' }
 const axisTime = (h: number) => props.end - (24 - h) * HOUR
 const ticks = computed(() => Array.from({ length:24 }, (_, h) => {
   const tick = Math.ceil(axisTime(h) / HOUR) * HOUR
@@ -76,7 +76,7 @@ const tag = computed(() => {
 })
 const readings = computed(() => plots.value.map(row => {
   const point = row.hours.find(p => p.hour === Math.min(23, hour.value ?? 24))
-  const text = point ? readingText(row.key, point.value) + units[row.key] : 'Không có số đo'
+  const text = point ? readingText(row.key, point.value) : 'Không có số đo'
   const w = text.length * 8 + 18
   const cx = cursor.value
   const tx = Math.max(4, Math.min(width.value - w - 4, cx + w + 10 > right.value ? cx - w - 10 : cx + 10))
@@ -112,15 +112,17 @@ function move(event: PointerEvent) {
       </g>
       <g v-for="(r,i) in plots" :key="r.key">
         <path v-if="i" :d="'M'+(compact ? 0 : 18)+' '+r.start+'H'+(compact ? width : right)" stroke="var(--safe-edge)" opacity=".55"/>
-        <g :transform="'translate('+(compact ? 10 : 17)+' '+(compact ? r.y0-14 : r.mid-19)+')'">
+        <g :transform="'translate('+(compact ? 10 : labelX-28)+' '+(compact ? r.y0-14 : r.mid-7)+')'">
           <use :href="'#'+id+r.key" y="-16" :width="compact ? 19 : 21" :height="compact ? 19 : 21"/>
-          <text class="name" :x="compact ? 24 : 28">{{ names[r.key] }}<tspan v-if="compact" class="unit" dx="3">{{ units[r.key] }}</tspan></text>
+          <!-- The crossbar on Đ extends one pixel to the left of its origin. -->
+          <text class="name" :x="compact ? 24 : 28" :dx="r.key === 'clarity' ? 1 : 0">{{ names[r.key] }}<tspan v-if="compact" class="unit" dx="3">{{ units[r.key] }}</tspan></text>
         </g>
-        <g :class="r.status.kind" :transform="'translate('+(compact ? right-10 : 45)+' '+(compact ? r.y0-14 : r.mid+6)+')'">
-          <use v-if="r.status.kind !== 'mute'" :href="'#'+id+r.status.kind" :x="compact ? -r.status.text.length*6.9-24 : -26" y="-14" width="18" height="18"/>
-          <text :text-anchor="compact ? 'end' : 'start'" :font-size="compact && width < 325 ? 12 : 14">{{ r.status.text }}</text>
+        <g :class="r.status.kind" :transform="'translate('+(compact ? right-10 : labelX)+' '+(compact ? r.y0-14 : r.mid+18)+')'">
+          <g :class="{ 'align-end': compact }">
+            <use v-if="r.status.kind !== 'mute'" :href="'#'+id+r.status.kind" :x="compact ? 0 : -26.5" y="-14" width="18" height="18"/>
+            <text :x="compact && r.status.kind !== 'mute' ? 24 : 0" :font-size="compact && width < 325 ? 12 : 14">{{ r.status.text }}</text>
+          </g>
         </g>
-        <text v-if="!compact" x="18" :y="r.mid+30" class="note">{{ r.note }}</text>
         <rect v-if="r.limits" :x="left" :width="right-left" :y="r.y(r.limits.high)" :height="r.y(r.limits.low)-r.y(r.limits.high)" fill="var(--safe)" opacity=".4"/>
         <template v-if="r.limits">
           <rect v-for="run in r.runs" :key="run[0].hour" :x="x(run[0].hour)" :width="x(run[run.length-1].hour+1)-x(run[0].hour)"
@@ -128,7 +130,7 @@ function move(event: PointerEvent) {
         </template>
         <g v-for="v in r.axis" :key="v">
           <path v-if="r.limits" :d="'M'+left+' '+r.y(v)+'H'+right" stroke="var(--safe-edge)"/>
-          <text :x="left-8" :y="r.y(v)+4" text-anchor="end" class="limit" :class="{unit:!r.limits}">{{ v.toLocaleString('vi-VN') }}</text>
+          <text :x="left-8" :y="r.y(v)+4" text-anchor="end" class="limit" :class="{unit:!r.limits}">{{ v.toLocaleString('vi-VN') }}{{ units[r.key] }}</text>
         </g>
         <text v-for="gap in r.named" :key="gap.start" :x="(x(gap.start)+x(gap.end))/2" :y="r.mid+4" text-anchor="middle" class="note gap">Không có số đo</text>
         <g v-for="path in r.paths" :key="path.d">
@@ -183,6 +185,7 @@ function move(event: PointerEvent) {
 text { fill:currentColor }
 symbol { stroke:currentColor; stroke-width:1.7; fill:none }
 .name { font-size:17px; font-weight:600; font-variation-settings:"FLAR" 100 }
+.align-end { transform-box:fill-box; transform:translateX(-100%) }
 .limit,.unit { font-size:12.5px; font-weight:640 }
 .unit,.note,.mute { fill:var(--on-glass-soft); font-weight:480 }
 .gap { font-size:13px }

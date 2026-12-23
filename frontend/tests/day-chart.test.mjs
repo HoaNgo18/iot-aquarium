@@ -20,10 +20,9 @@ test('gaps split the line including the beginning, end and entirely missing day'
 test('chart uses tank limits, includes extrema and handles flat series without thresholds', () => {
   const t = dayRow('temperature', tank, [row(1.5,12), row(0,40)], [], end)
   assert.ok(t.scale.min < 12 && t.scale.max > 40)
-  assert.equal(t.note,'An toàn 20–28 °C')
+  assert.deepEqual(t.limits, {low:20, high:28})
   const ph = dayRow('ph', {}, samples, [], end)
   assert.equal(ph.limits,null)
-  assert.equal(ph.note,'')
   assert.equal(ph.status.kind,'mute')
   assert.ok(ph.scale.min < 7 && ph.scale.max > 7)
   assert.deepEqual(dayScale('clarity',[{value:116}],null),{min:0,max:116})
@@ -69,9 +68,12 @@ test('the final reading remains labelled after a steep temperature drop', () => 
   const labels = pointLabels(t,h=>(h+.5)*24,y,0,576,-6,108)
   assert.equal(labels[0].point.hour,23)
   assert.equal(labels[0].point.outside,true)
+  assert.equal(labels[0].text, '17,0 °C')
 })
 
 test('a flat line labels only its last value', () => {
   const flat = dayRow('clarity',tank,samples,[],end)
-  assert.deepEqual(pointLabels(flat,h=>h*10,v=>v,0,240,0,135).map(l => l.point.hour),[23])
+  const labels = pointLabels(flat,h=>h*10,v=>v,0,240,0,135)
+  assert.deepEqual(labels.map(l => l.point.hour),[23])
+  assert.match(labels[0].text, /%$/)
 })

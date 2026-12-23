@@ -94,14 +94,13 @@ export function dayRow(key: MetricKey, tank: Tank, samples: Sample[], alerts: Al
     if (relevant.length) return warn('Có lúc ngoài ngưỡng')
     return limits ? ok('Ổn' + (until || allDay)) : quiet('Chưa có ngưỡng')
   }
-  const note = key === 'clarity' ? '% nước sạch' : limits
-    ? 'An toàn ' + limits.low.toLocaleString('vi-VN') + '–' + limits.high.toLocaleString('vi-VN') + (key === 'ph' ? '' : ' °C') : ''
-  return { key, limits, hours, scale, status: status(), note, ...splitHours(hours) }
+  return { key, limits, hours, scale, status: status(), ...splitHours(hours) }
 }
 
 export type DayRow = ReturnType<typeof dayRow>
+export const units = { temperature: ' °C', ph: '', clarity: '%' }
 export const readingText = (key: MetricKey, value: number) =>
-  numberText(value, key === 'clarity' ? 0 : key === 'ph' && Math.round(value * 100) % 10 ? 2 : 1)
+  numberText(value, key === 'clarity' ? 0 : key === 'ph' && Math.round(value * 100) % 10 ? 2 : 1) + units[key]
 
 // Below this spread the line is flat and only the last value is worth a label.
 const FLAT = { temperature: 1, ph: .2, clarity: 10 }
@@ -116,7 +115,7 @@ export function pointLabels(row: DayRow, x: (hour: number) => number, y: (value:
   const candidates = new Set(highest.value - lowest.value < FLAT[row.key] ? [last] : [last, highest, lowest])
   const labels: { point: HourPoint; text: string; x: number; y: number; width: number }[] = []
   for (const point of candidates) {
-    const text = readingText(row.key, point.value) + (row.key === 'clarity' ? '%' : '')
+    const text = readingText(row.key, point.value)
     const width = text.length * 8 + 6
     const cx = x(point.hour), cy = y(point.value)
     const center = Math.min(right - width / 2 - 4, Math.max(left + width / 2, cx))
