@@ -7,20 +7,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.domain.advice import (ISSUES, NAMES, CareAction, event_text, forecast_text, matching_care, rate,
-                               suggestions)
+from app.domain.advice import (ISSUES, NAMES, CareAction, event_text, forecast_text, matching_care, probe_text, rate,
+                               sudden_suggestion, suggestions)
 from app.domain.alert_rules import AlertDecision
 from app.domain.early_warning import WarningState, advance_warning
 from app.domain.incidents import EARLY, excursion, water_metric
 from app.domain.rhythm import DEFAULT_RHYTHM, Usual
-from app.domain.water_analysis import DEFAULT_CONFIG, METRICS, Analysis, Limits, MetricAnalysis, Sample, analyze
+from app.domain.water_analysis import DEFAULT_CONFIG, METRICS, Analysis, Event, Limits, MetricAnalysis, Sample, analyze
 from app.models import Alert, AlertCondition, CareLog, Device, Tank, Telemetry
 from app.repositories.alerts import apply_decision, get_active_alert
 from app.services.device_settings import effective_settings
-from app.services.rhythm import unusual_text, usual_levels, usual_text
+from app.services.rhythm import EXPLAINING, unusual_text, usual_levels, usual_text
 from app.services.sensor_errors import utc
+from app.services.sudden_change import SUDDEN, active_sudden, close_silent
 
 HISTORY = timedelta(seconds=max(w.length_s for w in DEFAULT_CONFIG.windows))
+MOVED_TOLD = timedelta(hours=1)  # A probe that jumped once and then stayed steady needs no reminder all day.
 
 
 def load_samples(session: Session, device_id: str, until: datetime) -> list[Sample]:
@@ -69,10 +71,14 @@ def stale_after_seconds() -> float:
     return max(60, 3 * get_settings().alert_sample_seconds)
 
 
-def _explained_moves_removed(analysis: Analysis, care: list[CareAction]) -> Analysis:
-    """A jump the owner already logged (cleaning, recalibration) is not a probe fault."""
-    unexplained = {e.steps[0].metric for e in analysis.events if e.kind == "single" and not matching_care(e, care)}
-    metrics = {m: replace(item, issues=tuple(i for i in item.issues if i != "moved" or m in unexplained))
+def _open_moves(analysis: Analysis, care: list[CareAction]) -> dict[str, Event]:
+    """The latest jump of each probe that is still news and that the owner has not logged (cleaning, recalibration)."""
+    return {e.steps[0].metric: e for e in analysis.events
+            if e.kind == "single" and analysis.at - e.at <= MOVED_TOLD and not matching_care(e, care)}
+
+
+def _old_moves_removed(analysis: Analysis, moves: dict[str, Event]) -> Analysis:
+    metrics = {m: replace(item, issues=tuple(i for i in item.issues if i != "moved" or m in moves))
                for m, item in analysis.metrics.items()}
     return replace(analysis, metrics=metrics)
 
@@ -111,7 +117,8 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
         }
 
     care = recent_care(session, tank, now - HISTORY - timedelta(hours=1), now)
-    analysis = _explained_moves_removed(analysis, care)
+    moves = _open_moves(analysis, care)
+    analysis = _old_moves_removed(analysis, moves)
     metrics = analysis.metrics
     usual = usual_levels(session, tank, analysis, now)
     alerts = {{"turbidity": "clarity"}.get(a.alert_type, a.alert_type): a.id for a in session.scalars(
@@ -125,6 +132,8 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
     missing = [m for m in METRICS if metrics[m].current is None]
     unusual = [m for m in METRICS if usual[m].direction]
 
+    sudden = active_sudden(session, tank.device_id)
+
     focus, alert_id = [], None
     if confirmed:
         focus, level = confirmed, "act"
@@ -133,12 +142,16 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
     elif silent:
         focus, level, headline = silent, "watch", f"Đầu dò {_names(silent)} không gửi số đo hợp lệ"
         alert_id = alerts[f"sensor_error_{silent[0]}"]
+    elif sudden:
+        focus, level, alert_id = [water_metric(a.alert_type) for a in sudden], "watch", sudden[0].id
+        headline = sudden[0].message.partition(". ")[0].rstrip(".")
     elif predicted:
         focus, level = predicted, "watch"
         headline = forecast_text(predicted[0], metrics[predicted[0]]).rstrip(".")
         alert_id = alerts.get(f"forecast_{predicted[0]}")
     elif doubtful:
-        focus, level, headline = doubtful, "watch", f"Nên kiểm tra đầu dò {_names(doubtful)}"
+        focus, level = doubtful, "watch"
+        headline = probe_text(doubtful[0], metrics[doubtful[0]].issues[0], moves.get(doubtful[0]))
     elif crossing:
         focus, level = crossing, "watch"
         headline = f"{_outside_text(session, tank.device_id, crossing[0], metrics[crossing[0]].current)}. Đang đo thêm để xác nhận"
@@ -158,7 +171,9 @@ def build_insights(session: Session, tank: Tank, now: datetime | None = None) ->
         level, headline = "ok", "Chưa có dấu hiệu bất thường"
 
     advice = []
-    for metric in focus:
+    if sudden and alert_id == sudden[0].id:
+        advice.append(_sudden_advice(session, sudden[0], care))
+    for metric in [] if advice else focus:
         item = metrics[metric]
         if metric in silent:
             advice.append({"metric": metric, "cause": "Đầu dò tuột dây, bám bẩn hoặc hỏng",
@@ -209,11 +224,28 @@ def _metric(metric: str, item: MetricAnalysis, at: datetime, usual: Usual) -> di
     }
 
 
+def _sudden_advice(session: Session, alert: Alert, care: list[CareAction]) -> dict:
+    metric, started = water_metric(alert.alert_type), utc(alert.started_at)
+    detected = utc(alert.detected_at or alert.started_at)
+    near = timedelta(minutes=10)
+    others = [water_metric(t) for t in session.scalars(select(Alert.alert_type).where(
+        Alert.device_id == alert.device_id, Alert.id != alert.id, Alert.alert_type.like(f"{SUDDEN}%"),
+        Alert.detected_at >= detected - near, Alert.detected_at <= detected + near).distinct().order_by(Alert.alert_type))]
+    logged = [c for c in care if c.action in EXPLAINING and started - timedelta(minutes=45) <= c.at <= detected + timedelta(minutes=45)]
+    direction = "up" if (alert.peak_value or 0) > (alert.value_at_start or 0) else "down"
+    found = sudden_suggestion(metric, direction, f"{alert.message.partition('. ')[0].rstrip('.')}.", others,
+                              min(logged, key=lambda c: abs(c.at - started), default=None))
+    return {"metric": metric, "cause": found.cause, "evidence": found.evidence, "check": found.check}
+
+
 def explain_incident(session: Session, tank: Tank, alert: Alert) -> list[dict]:
     """Suggestions from the hours before the alert, not from what the tank looks like now."""
     metric = water_metric(alert.alert_type)
     if metric not in METRICS:
         return []
+    if alert.alert_type.startswith(SUDDEN):
+        begin = utc(alert.started_at)
+        return [_sudden_advice(session, alert, recent_care(session, tank, begin - timedelta(hours=1), begin + timedelta(hours=2)))]
     until = utc(alert.detected_at or alert.started_at)
     analysis = analyze_device(session, tank.device_id, until)
     care = recent_care(session, tank, until - HISTORY - timedelta(hours=1), until)
@@ -249,7 +281,9 @@ def update_forecast_alerts(session: Session, device_id: str, analysis: Analysis,
         if now - at > timedelta(seconds=DEFAULT_CONFIG.fresh_s) or crossed:
             state, event, at = WarningState(), "closed" if current else None, now
         else:
-            state, event = advance_warning(state, item.forecast is not None, at)
+            # A fast change was just told, with its own time to the limit.
+            told = current is None and get_active_alert(session, device_id, SUDDEN + metric) is not None
+            state, event = advance_warning(state, item.forecast is not None and not told, at)
         condition.pending_since, condition.clearing_since, condition.last_sample_at = state.pending_since, state.clearing_since, at
         if event == "closed":
             apply_decision(session, device_id, AlertDecision(alert_type, False, "warning", current.message), at)
@@ -279,7 +313,7 @@ def update_unusual_alerts(session: Session, device_id: str, analysis: Analysis, 
             condition = AlertCondition(device_id=device_id, alert_type=alert_type)
             session.add(condition)
         # A stronger alert on the same metric makes this one redundant.
-        replaced = any(get_active_alert(session, device_id, t) for t in (metric, f"forecast_{metric}", f"sensor_error_{metric}"))
+        replaced = any(get_active_alert(session, device_id, t) for t in (metric, f"forecast_{metric}", f"sudden_{metric}", f"sensor_error_{metric}"))
         state = WarningState(current is not None, condition.pending_since and utc(condition.pending_since),
                              condition.clearing_since and utc(condition.clearing_since))
         if replaced:
@@ -322,6 +356,9 @@ def check_forecasts(session_factory, now: datetime | None = None) -> list[str]:
                 session.scalar(select(Device).where(Device.id == device_id).with_for_update())
                 forecast_changed = update_forecast_alerts(session, device_id, analysis, now)
                 session.flush()
+                silent = [m for m in METRICS if analysis.metrics[m].current is None
+                          or now - analysis.at > timedelta(seconds=DEFAULT_CONFIG.fresh_s)]
+                forecast_changed |= close_silent(session, device_id, silent, now)
                 if update_unusual_alerts(session, device_id, analysis, levels, now) or forecast_changed:
                     changed.append(device_id)
                 session.commit()

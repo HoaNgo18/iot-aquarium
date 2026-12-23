@@ -176,10 +176,10 @@ def test_dead_probe_is_never_reported_as_fine(store):
 
 def test_logged_recalibration_is_not_a_probe_fault(store):
     client, sessions = store
-    fill(sessions, lambda ago: 7.6 if ago < 2 else 7.0)
-    assert "kiểm tra đầu dò pH" in insights(client)["headline"]
+    fill(sessions, lambda ago: 7.6 if ago < 0.6 else 7.0)
+    assert "pH vừa nhảy từ 7,00 lên 7,60" in insights(client)["headline"]
     with sessions.begin() as db:
-        db.add(CareLog(owner_id=1, tank_id=1, action="recalibrate", performed_at=datetime.now(timezone.utc) - timedelta(hours=2)))
+        db.add(CareLog(owner_id=1, tank_id=1, action="recalibrate", performed_at=datetime.now(timezone.utc) - timedelta(minutes=35)))
     assert insights(client)["level"] == "ok"
 
 
@@ -352,3 +352,16 @@ def test_migration_matches_models():
             for module in reversed(modules):
                 module.downgrade()
     engine.dispose()
+
+
+@pytest.mark.parametrize("ago, told", [(0.6, True), (2, False)])
+def test_probe_jump_names_its_numbers_and_is_forgotten_after_an_hour(store, ago, told):
+    client, sessions = store
+    fill(sessions, lambda h: 7.6 if h > ago else 7.0)
+    data = insights(client)
+    assert data["alert_id"] is None and not data["metrics"]["ph"]["outside"]
+    if told:
+        assert (data["level"], data["focus"]) == ("watch", "ph")
+        assert data["headline"] == "pH vừa nhảy từ 7,60 xuống 7,00, nên xem lại đầu dò"
+    else:
+        assert data["level"] == "ok" and data["metrics"]["ph"]["issues"] == []

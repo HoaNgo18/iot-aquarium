@@ -13,6 +13,7 @@ from app.domain.alert_policy import AlertPolicy, ConditionState, advance
 from app.domain.alert_rules import AlertDecision
 from app.domain.clock import latest_believable
 from app.repositories.alerts import get_active_alert
+from app.services.sudden_change import watch_sudden_changes
 from app.services.sensor_errors import observe_sensor_health, suspend_sensor_errors, utc
 
 
@@ -54,6 +55,7 @@ def evaluate_telemetry_alerts(session: Session, payload: TelemetryPayload, *, ob
             apply_water_policy(session, payload, metric, thresholds)
     if row is not None:
         observe_sensor_health(session, row, observed_at)
+        watch_sudden_changes(session, payload.device_id, payload.timestamp)
     # Retire the old aggregate record, without pretending all probes recovered.
     legacy = get_active_alert(session, payload.device_id, "sensor_error")
     if legacy is not None:

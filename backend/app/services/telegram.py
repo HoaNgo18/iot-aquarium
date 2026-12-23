@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from html import escape
 from statistics import median
 
 from sqlalchemy import event, inspect, select, update
@@ -23,6 +24,7 @@ from app.models import Alert, Tank, TelegramLink, TelegramMessage, Telemetry
 from app.services.device_settings import effective_settings
 from app.services.insights import build_insights, explain_incident
 from app.services.sensor_errors import OFFLINE_SENSOR_MESSAGE, utc
+from app.services.sudden_change import SUDDEN
 
 VN = timezone(timedelta(hours=7))
 POLL_SECONDS = 5  # Short enough for a clean shutdown
@@ -33,6 +35,7 @@ LINK_MINUTES = 10
 WORSE_STEP = {"temperature": 2.0, "ph": 0.5, "clarity": 15.0}  # Further from the limit than last told
 WORSE_GAP = timedelta(minutes=10)
 WORSE_CHECK_SECONDS = 30
+RED, YELLOW, GREEN, WHITE = "🔴", "🟡", "🟢", "⚪"  # Past a limit, look soon, fine again, not known
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,7 @@ def call(method: str, payload: dict, timeout: float = 10) -> Reply:
 
 
 def send_message(chat_id: int, text: str, url: str | None = None) -> Reply:
-    payload = {"chat_id": chat_id, "text": text}
+    payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     if url:
         payload["reply_markup"] = {"inline_keyboard": [[{"text": "Xem chi tiết", "url": url}]]}
     return call("sendMessage", payload)
@@ -143,32 +146,64 @@ def queue_worse(sessions) -> None:
             worse.created_at = worse.due_at = now
 
 
-def worse_text(tank_name: str, alert: Alert, value: float, start: tuple) -> str:
+def clock(at: datetime) -> str:
+    return utc(at).astimezone(VN).strftime("%H:%M %d/%m")
+
+
+def message_text(dot: str, tank_name: str, title: str, problem: str, cause: str = "", check: str = "") -> str:
+    """Every alert reads the same way: what is wrong, why it may be, what to do."""
+    steps = [step.strip().rstrip(".") + "." for step in check.split(". ") if step.strip()]
+    todo = steps[0] if len(steps) == 1 else "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+    parts = [("Vấn đề", problem), ("Nguyên nhân có thể", cause and cause.rstrip(".") + "."), ("Nên làm", todo)]
+    return "\n\n".join([f"{dot} <b>{escape(tank_name)} · {title}</b>", *(f"<b>{name}</b>\n{escape(body)}" for name, body in parts if body)])
+
+
+def worse_text(tank_name: str, alert: Alert, value: float, start: tuple, advice: list[dict] = ()) -> str:
     metric = alert.alert_type
     first, minimum, maximum = start
     low = minimum is not None and value < minimum
     limit = minimum if low else maximum
-    when = utc(alert.started_at).astimezone(VN).strftime("%H:%M %d/%m")
-    return (f"⚠️ {tank_name}\n{NAMES[metric]} đang {'giảm' if low else 'tăng'} thêm, hiện {amount(metric, value)} "
-            f"(mức {'tối thiểu' if low else 'tối đa'} {amount(metric, limit)}).\n"
-            f"Lúc bắt đầu, {when}: {amount(metric, first)}.")
+    problem = (f"Hiện {amount(metric, value)}, mức {'tối thiểu' if low else 'tối đa'} là {amount(metric, limit)}. "
+               f"Lúc bắt đầu, {clock(alert.started_at)}: {amount(metric, first)}.")
+    tips = advice[0] if advice else {"cause": "", "check": ""}
+    return message_text(RED, tank_name, f"{NAMES[metric]} vẫn đang {'giảm' if low else 'tăng'}", problem, tips["cause"], tips["check"])
 
 
-def opened_text(tank_name: str, alert: Alert, advice: list[dict]) -> str:
-    when = utc(alert.started_at).astimezone(VN).strftime("%H:%M %d/%m")
-    kind = category(alert.alert_type)
+def _title(alert: Alert, together: tuple[Alert, ...] = ()) -> str:
+    if together:
+        return f"{len(together) + 1} chỉ số đổi nhanh cùng lúc"
+    metric = water_metric(alert.alert_type)
+    name, up = NAMES[metric], alert.threshold_high is not None
+    if alert.alert_type.startswith(SUDDEN):
+        return f"{name} {'tăng' if (alert.peak_value or 0) > (alert.value_at_start or 0) else 'giảm'} nhanh"
+    if alert.alert_type.startswith("forecast_"):
+        return f"{name} sắp {'vượt' if up else 'xuống dưới'} ngưỡng"
+    if alert.alert_type.startswith(EARLY):
+        return f"{name} khác thường lệ"
+    if metric == "clarity":
+        return "Nước đục"
+    value, low, high = alert.value_at_start, alert.threshold_low, alert.threshold_high
+    side = "quá thấp" if None not in (value, low) and value < low else "quá cao" if None not in (value, high) and value > high else "ngoài ngưỡng"
+    return f"{name} {side}"
+
+
+def opened_text(tank_name: str, alert: Alert, advice: list[dict], together: tuple[Alert, ...] = ()) -> str:
+    kind, since = category(alert.alert_type), f"Từ {clock(alert.started_at)}."
     if kind == "connectivity":
-        body = "Thiết bị mất kết nối. Hệ thống tạm không biết tình trạng nước."
-    elif kind == "sensor":
+        return message_text(WHITE, tank_name, "Mất kết nối", f"Không nhận được số đo nên chưa biết tình trạng nước. {since}",
+                            "Thiết bị mất điện, Wi-Fi yếu hoặc router khởi động lại", "Kiểm tra nguồn điện của thiết bị. Kiểm tra Wi-Fi.")
+    if kind == "sensor":
         label = SENSOR_LABELS.get(alert.alert_type.removeprefix("sensor_error_"), "cảm biến")
-        body = f"Đầu dò {label} không gửi số đo hợp lệ. Đây không phải dấu hiệu nước có vấn đề."
-    else:
-        body = alert.message
-    icon = "🔮" if alert.alert_type.startswith(EARLY) else "⚠️"
-    lines = [f"{icon} {tank_name}", body, f"Từ {when}"]
-    if advice:
-        lines += ["", f"Có thể do: {advice[0]['cause']}.", f"Nên làm: {advice[0]['check']}"]
-    return "\n".join(lines)
+        return message_text(YELLOW, tank_name, f"Đầu dò {label} không có số đo", f"Đây không phải dấu hiệu nước có vấn đề. {since}",
+                            "Dây lỏng, đầu dò bẩn hoặc hỏng", "Cắm chặt lại dây. Lau nhẹ đầu dò.")
+    problem = "\n".join(row.message for row in (alert, *together)).removeprefix("Báo sớm: ")
+    if alert.alert_type.startswith(SUDDEN) and not together:  # The title already names the metric.
+        problem = "Từ " + problem.partition(" từ ")[2]
+    if not alert.alert_type.startswith(EARLY):
+        problem = f"{problem.rstrip('.')}. {since}"
+    tips = advice[0] if advice else {"cause": "", "check": ""}
+    dot = YELLOW if alert.alert_type.startswith(EARLY) else RED
+    return message_text(dot, tank_name, _title(alert, together), problem, tips["cause"], tips["check"])
 
 
 def found_later(alert: Alert) -> bool:
@@ -179,24 +214,34 @@ def found_later(alert: Alert) -> bool:
 def past_text(tank_name: str, alert: Alert) -> str:
     start, end = (utc(value).astimezone(VN) for value in (alert.started_at, alert.ended_at))
     until = end.strftime("%H:%M" if start.date() == end.date() else "%H:%M %d/%m")
-    return (f"📋 {tank_name}\nTrong lúc thiết bị mất kết nối, từ {start.strftime('%H:%M %d/%m')} đến {until}:\n"
-            f"{alert.message}\nChuyện này đã kết thúc trước khi có mạng lại.")
+    return message_text(WHITE, tank_name, "Có sự cố trong lúc mất kết nối",
+                        f"{alert.message} Từ {start.strftime('%H:%M %d/%m')} đến {until}, đã kết thúc trước khi có mạng lại.")
 
 
 def closed_text(tank_name: str, alert: Alert) -> str:
     kind = category(alert.alert_type)
-    subject = ("Thiết bị đã kết nối lại" if kind == "connectivity"
-               else f"Đầu dò {SENSOR_LABELS.get(alert.alert_type.removeprefix('sensor_error_'), 'cảm biến')} đã đo lại được" if kind == "sensor"
-               else f"{NAMES[water_metric(alert.alert_type)]} đã trở lại bình thường")
+    title = ("Đã kết nối lại" if kind == "connectivity"
+             else f"Đầu dò {SENSOR_LABELS.get(alert.alert_type.removeprefix('sensor_error_'), 'cảm biến')} đã đo lại được" if kind == "sensor"
+             else f"{NAMES[water_metric(alert.alert_type)]} đã trở lại bình thường")
     lasted = duration((utc(alert.ended_at) - utc(alert.started_at)).total_seconds())
-    return f"✅ {tank_name}\n{subject} sau khoảng {lasted}."
+    return f"{GREEN} <b>{escape(tank_name)} · {title}</b>\nKéo dài khoảng {lasted}."
+
+
+def waiting_together(session: Session, message: TelegramMessage, alert: Alert) -> list[Alert]:
+    """Other fast changes in the same tank that are about to be told: one water change is one message."""
+    if message.kind != "opened" or not alert.alert_type.startswith(SUDDEN):
+        return []
+    return list(session.scalars(select(Alert).join(TelegramMessage, TelegramMessage.alert_id == Alert.id).where(
+        Alert.device_id == alert.device_id, Alert.id != alert.id, Alert.alert_type.like(f"{SUDDEN}%"),
+        Alert.ended_at.is_(None), Alert.acknowledged_at.is_(None), TelegramMessage.user_id == message.user_id,
+        TelegramMessage.kind == "opened", TelegramMessage.status == "pending").order_by(Alert.id)))
 
 
 def status_text(session: Session, user_id: int) -> str:
     tanks = list(session.scalars(select(Tank).where(Tank.owner_id == user_id).order_by(Tank.id)))
     if not tanks:
         return "Bạn chưa có bể nào trong AquaSense."
-    icons = {"ok": "✅", "watch": "🔮", "act": "⚠️", "unknown": "❔"}
+    dots = {"ok": GREEN, "watch": YELLOW, "act": RED, "unknown": WHITE}
     blocks = []
     for tank in tanks:
         data = build_insights(session, tank)
@@ -205,7 +250,7 @@ def status_text(session: Session, user_id: int) -> str:
             f"{decimal(metrics['temperature']['current'], 1)} °C" if metrics["temperature"]["current"] is not None else "",
             f"pH {decimal(metrics['ph']['current'], 2)}" if metrics["ph"]["current"] is not None else "",
             f"độ trong {decimal(metrics['clarity']['current'], 0)}%" if metrics["clarity"]["current"] is not None else "") if text]
-        blocks.append("\n".join(filter(None, [f"{icons[data['level']]} {tank.name}", f"{data['headline']}.", " · ".join(values)])))
+        blocks.append("\n".join(filter(None, [f"{dots[data['level']]} <b>{escape(tank.name)}</b>", f"{data['headline']}.", " · ".join(values)])))
     return "\n\n".join(blocks)
 
 
@@ -238,12 +283,13 @@ def deliver_one(sessions, send=send_message) -> bool:
             message.status = "skipped"
             db.commit()
             return True
+        together = waiting_together(db, message, alert)
         text = (past_text(tank.name, alert) if message.kind == "opened" and found_later(alert)
-                else opened_text(tank.name, alert, explain_incident(db, tank, alert)) if message.kind == "opened"
-                else worse_text(tank.name, alert, message.value, _start(db, alert)) if message.kind == "worse"
+                else opened_text(tank.name, alert, explain_incident(db, tank, alert), tuple(together)) if message.kind == "opened"
+                else worse_text(tank.name, alert, message.value, _start(db, alert), explain_incident(db, tank, alert)) if message.kind == "worse"
                 else closed_text(tank.name, alert))
         url = f"{get_settings().app_public_url.rstrip('/')}/#/incidents/{alert.device_id}/{alert.id}"
-        chat_id = link.chat_id
+        chat_id, others = link.chat_id, [(row.id, link.user_id, "opened") for row in together]
         message.attempts += 1
         message.due_at = now + timedelta(seconds=60)  # Lease: retried if the process dies while sending.
         db.commit()
@@ -253,7 +299,8 @@ def deliver_one(sessions, send=send_message) -> bool:
         if message is None:
             return True
         if reply.status == 200:
-            message.status, message.sent_at = "sent", datetime.now(timezone.utc)
+            for row in filter(None, [message, *(db.get(TelegramMessage, other) for other in others)]):
+                row.status, row.sent_at = "sent", datetime.now(timezone.utc)
         elif reply.status == 0:
             # The server itself may be offline, often on the same router as the device. This is not a
             # refused message: keep it, and let _wanted drop it once it no longer matters.

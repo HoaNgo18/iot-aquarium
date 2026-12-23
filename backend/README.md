@@ -108,6 +108,7 @@ việc gửi cũng bị gián đoạn.
 1. Gộp mẫu theo khung thời gian và lấy trung vị để bỏ xung nhiễu.
 2. Tìm bước nhảy. Nhiều chỉ số nhảy cùng lúc thường là thay nước, một chỉ số nhảy riêng thường là đầu dò.
    Số đo dao động mạnh hoặc đứng yên tuyệt đối cũng bị đánh dấu là chưa tin cậy và không dùng để dự báo.
+   Web và bot chỉ nhắc một bước nhảy của đầu dò trong 1 giờ đầu, và nói rõ số đo nhảy từ đâu tới đâu.
    Tốc độ vượt mức nước bể có thể đổi (6 °C/giờ, pH 1,0/giờ) được coi là đầu dò chưa ổn định.
 3. Tính xu hướng bằng độ dốc Theil–Sen, chỉ công nhận khi kiểm định Mann–Kendall đủ mạnh.
 4. Khớp đường thẳng và các đường cong bão hòa. Chỉ dự báo khi mọi đường khớp hợp lý đều chạm ngưỡng.
@@ -126,6 +127,20 @@ cd backend
 python -m app.evaluation.water_analysis_eval --seeds 30 --out ../docs/results
 python -m app.evaluation.water_analysis_eval --csv duong-dan-file.csv
 ```
+
+## Báo ngay khi nước đổi nhanh
+
+`domain/sudden_change.py` chạy với từng số đo mới (5 giây một lần), không chờ chạm ngưỡng:
+
+1. Mức hiện tại là trung vị 50 giây gần nhất, nên bọt khí hoặc một số đo hỏng không gây báo nhầm.
+2. So với mức của 3, 6, 10, 15 và 60 phút trước. Báo khi đổi từ 1 °C, pH 0,3 hoặc độ trong giảm 12%, và lớn hơn 5 lần độ nhiễu của đầu dò.
+3. Các mức trong 15 phút gần nhất phải cùng cho thấy thay đổi, nên đầu dò nhấc ra rồi cắm lại không bị báo lần hai.
+4. Nếu nước còn đổi đều thì ước lượng thời gian tới ngưỡng.
+
+Không báo trong 6 phút đầu sau khi có số đo trở lại, hoặc 1 giờ sau khi người dùng ghi việc chăm sóc. Cảnh báo tự đóng khi số đo đứng yên,
+quay về mức cũ, hoặc khi cảnh báo ngưỡng tiếp quản. Thay đổi xảy ra lúc mất mạng không được xét. Telegram chờ 15 giây để gộp các chỉ số cùng đổi vào một tin.
+
+Đánh giá trên dữ liệu giả lập: `python -m app.evaluation.sudden_eval --seeds 30 --out ../docs/results`.
 
 ## Nhịp riêng của từng bể
 

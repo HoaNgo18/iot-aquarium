@@ -82,7 +82,7 @@ def test_past_incident_is_stored_with_real_times_and_reported_once(sessions):
     sent = []
     while deliver_one(sessions, lambda chat, text, url: sent.append(text) or Reply(200)):
         pass
-    assert len(sent) == 1 and "Trong lúc thiết bị mất kết nối" in sent[0] and "31,5 °C" in sent[0]
+    assert len(sent) == 1 and "Có sự cố trong lúc mất kết nối" in sent[0] and "31,5 °C" in sent[0]
     # Same process and a restarted one.
     assert check_backfills(sessions, state, NOW) == [] and state.pending == {}
     assert check_backfills(sessions, BackfillState(), NOW) == []
