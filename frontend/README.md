@@ -22,6 +22,8 @@ npm test
 npm run build
 ```
 
+`npm run demo` chạy web với dữ liệu giả, không cần backend và không lưu gì. Đăng nhập `demo` / `demo1234`. Trang nhập Wi-Fi của ESP32 xem thử ở `/wifi`, giao diện đọc trực tiếp từ `firmware/include/portal_page.h`. Phần demo nằm trong `demo/`, không vào bản build.
+
 Vite/Nginx chuyển `/api` và `/ws` tới backend. Phiên đăng nhập dùng cookie httpOnly cùng origin. Không lưu mật khẩu hoặc token trong localStorage; chỉ lưu lựa chọn giao diện và trạng thái thanh bên.
 
 Tổng quan trả lời “có gì cần để ý, hôm nay có gì thay đổi”: một câu tình trạng, 24 giờ của ba chỉ số (mỗi điểm là số đo ở giữa của một giờ, nên vài số đo lỗi không làm lệch đường; nền xanh là khoảng an toàn bạn đặt), sự kiện trong 24 giờ và việc trong 7 ngày tới. Trang này không lặp lại số đo hiện tại; số đo và quản lý từng bể nằm ở Bể của tôi. Cảnh báo cùng loại đã kết thúc được gộp thành một dòng. Xu hướng tải lại mỗi 60 giây, sự kiện mỗi 30 giây.

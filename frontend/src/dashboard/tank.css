@@ -25,6 +25,15 @@
 .tank-meter + .tank-meter { border-top:0 }
 .tank-meter:last-child { border-radius:0 0 10px 10px }
 .tank-meter h2 { font-size:17px; font-weight:610 }
+.tank-meter { position:relative }
+.meter-pick { padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; text-decoration:underline 2px transparent; text-underline-offset:7px }
+/* The whole card is the target of the name button. */
+.meter-pick::after { content:''; position:absolute; inset:0; z-index:1 }
+.meter-pick:disabled { cursor:default }
+.tank-meter:hover .meter-pick:enabled { text-decoration-color:var(--soft) }
+.tank-meter .meter-pick[aria-pressed=true]:enabled { text-decoration-color:currentColor }
+:root .tank-meter .meter-pick:focus-visible { outline:none }
+.tank-meter:has(.meter-pick:focus-visible) { outline:2px solid currentColor; outline-offset:-4px }
 .status-badge { margin-left:auto; font-size:15px; color:var(--soft); font-weight:540 }
 [data-status=normal] .status-badge { color:var(--ok) }
 [data-status=normal] .status-badge::before { content:'✓'; display:inline-grid; place-content:center; font-size:11px; border:1.5px solid; border-radius:50%; width:14px; height:14px; margin-right:7px }
@@ -35,7 +44,7 @@
 .meter-value small { font-size:18px }
 .meter-note { margin:0; font-size:14px; line-height:1.35; font-weight:540; color:var(--out-ink) }
 #temperature-card small { margin-left:5px }
-.meter-value button { font-size:15px; float:right }
+.meter-value button { position:relative; z-index:2; font-size:15px; float:right }
 .is-stale .meter-value { color:var(--face-soft) }
 .meter-scale { position:relative; margin:10px 3px 0; height:39px; color:var(--face-soft); font-size:13px; font-weight:510 }
 .meter-track { height:14px; background:linear-gradient(var(--face-track),var(--face-track)) center/100% 2px no-repeat }
@@ -86,7 +95,7 @@
 @media(max-width:1180px) {
   .tank-board { grid-template-columns:auto minmax(0,1fr); height:auto; grid-template-rows:auto; gap:14px }
   .tank-meters,.tank-chart,.tank-care { grid-column:1/-1; grid-row:auto }
-  .tank-chart { min-height:450px }
+  .tank-chart { min-height:450px; scroll-margin:80px 0 88px }
   .tank-meter { min-height:152px }
   .tank-picker { max-width:36vw }
   .tank-picker,.tank-tools { margin:0 }

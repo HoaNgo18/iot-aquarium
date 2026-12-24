@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="state.checking" class="shell-boot" role="status"><AppIcon name="drop" :size="32" /><p>Đang mở AquaSense…</p></div>
+  <div v-if="state.checking" class="shell-boot" role="status"><AppIcon name="drop" :size="32" /><p>Đang kết nối…</p></div>
   <main v-else-if="state.authError && !state.user" class="shell-boot"><h1>Không kết nối được AquaSense</h1><p class="shell-error" role="alert">{{ state.authError }}</p><button type="button" class="shell-button" @click="session.initialize()">Thử lại</button></main>
   <AuthView v-else-if="!state.user" />
   <div v-else class="shell-layout">

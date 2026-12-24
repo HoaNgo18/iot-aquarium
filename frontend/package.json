@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "dev": "vite",
+    "demo": "vite --config demo/vite.config.js",
     "type-check": "vue-tsc --noEmit",
     "build": "npm run type-check && vite build && node scripts/finalize-pwa.mjs",
     "preview": "vite preview"

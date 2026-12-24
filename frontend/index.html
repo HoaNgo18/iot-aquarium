@@ -21,9 +21,26 @@
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/app/fonts/commissioner-latin-flar-normal.woff2" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/app/fonts/commissioner-vietnamese-flar-normal.woff2" />
     <title>Giám sát bể nuôi cá</title>
+    <!-- These styles are here so that the first screen appears before the app is downloaded. -->
+    <style>
+      html { background: #dbe0de; color: #13241d; }
+      html[data-theme="dark"] { background: #141917; color: #edf1ec; }
+      body { margin: 0; }
+      .shell-boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+      .shell-boot svg { overflow: visible; color: #2f5f4d; }
+      html[data-theme="dark"] .shell-boot svg { color: #93cdb5; }
+      .shell-boot p { margin: 0; font: 15px/1.45 var(--font-sans, system-ui, sans-serif); }
+    </style>
+    <script>
+      try {
+        const saved = localStorage.getItem('aquasense-theme')
+        document.documentElement.dataset.theme = saved === 'dark' || saved === 'light' ? saved
+          : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      } catch { /* initTheme() sets it later. */ }
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><div class="shell-boot" role="status"><svg class="shell-icon" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2S4 11 4 16a8 8 0 0 0 16 0c0-5-8-14-8-14Z"/></svg><p>Đang kết nối…</p></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

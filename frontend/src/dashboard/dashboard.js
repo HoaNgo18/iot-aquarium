@@ -100,7 +100,7 @@ function updateHeader() {
   $('#rssi-value').textContent = profile.rssi == null ? 'Chưa nhận được tín hiệu' : `${profile.rssi} dBm`;
   $('#refresh-button').hidden = !state.error;
   const count = getActiveAlerts().length;
-  $('#alerts-toggle span').textContent = `${count} cảnh báo`;
+  $('#alerts-toggle span').textContent = state.device ? `${count} cảnh báo` : 'Cảnh báo';
   $('#alerts-toggle svg').toggleAttribute('hidden', !count);
   $('#alerts-toggle').classList.toggle('has-alerts', count > 0 && profile.online);
   if (!profile.online || !isFresh()) $('.status-dot', pill).style.background = 'var(--neutral)';
@@ -150,7 +150,7 @@ function updateKpis() {
     const alert = status === METRIC_CARD_STATUSES.attention;
     // Before the first clean water mark, clarity is measured against the default of the device.
     const visible = !fault && (calibrated || metric === 'clarity') && Number.isFinite(value);
-    $('.status-badge', card).textContent = offline ? (visible ? 'Số đo cuối' : 'Chưa có số đo')
+    $('.status-badge', card).textContent = !state.device && !state.error ? 'Đang tải' : offline ? (visible ? 'Số đo cuối' : 'Chưa có số đo')
       : fault ? 'Lỗi đầu dò' : !calibrated ? 'Chưa hiệu chuẩn'
       : metric === 'clarity' ? clarityText(row)
       : alert ? (value < getMetricThreshold(metric).min ? 'Quá thấp' : 'Quá cao') : 'An toàn';
@@ -347,11 +347,15 @@ function updateChart() {
     if (!hasReadings || state.metric !== alertMetric()) state.metric = first.dataset.metric;
   }
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.metric === state.metric));
+  for (const button of $$('[data-show-metric]')) {
+    button.disabled = !available(button.dataset.showMetric);
+    button.setAttribute('aria-pressed', String(button.dataset.showMetric === state.metric));
+  }
   chart.hoverIndex = null; $('#chart-tooltip').setAttribute('aria-hidden', 'true');
   const config = METRICS[state.metric]; const chartState = $('#chart-state');
   $('#settings-preview-note').hidden = !state.previewConfig;
   $('#history-chart').setAttribute('aria-label', `Biểu đồ lịch sử ${config.label.toLowerCase()} trong ${state.range < 60 ? state.range + ' phút' : state.range / 60 + ' giờ'} qua`);
-  if (state.loading && !state.data.length) { chartState.hidden = false; chartState.className = 'chart-state loading'; chartState.innerHTML = '<span class="sr-only">Đang tải dữ liệu</span>'; }
+  if (state.loading && !state.data.length) { chartState.hidden = false; chartState.className = 'chart-state loading'; chartState.innerHTML = 'Đang tải số đo…'; }
   else if (state.error) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.textContent = state.error; }
   else if (!available(state.metric)) { chartState.hidden = false; chartState.className = 'chart-state'; chartState.textContent = 'Không có số đo'; }
   else { chartState.hidden = true; }
@@ -466,8 +470,15 @@ listen($('#clarity-save'), 'click', async () => {
     settingsDrawer.accept(state.settings, state.deviceId); updateKpis();
   }
 });
+function showMetric(metric) { metricChosen = remarkShown = true; state.metric = metric; updateChart(); }
+$$('[data-show-metric]').forEach(button => listen(button, 'click', () => {
+  showMetric(button.dataset.showMetric);
+  // On a phone the chart is below the cards.
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('.tank-chart').scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+}));
 $$('[data-metric]').forEach(button => listen(button, 'click', () => {
-  metricChosen = remarkShown = true; state.metric = button.dataset.metric; updateChart();
+  showMetric(button.dataset.metric);
 }));
 $$('[data-range]').forEach((button) => listen(button, 'click', () => {
   $$('[data-range]').forEach((item) => { const active = item === button; item.classList.toggle('is-active', active); item.setAttribute('aria-pressed', String(active)); });
